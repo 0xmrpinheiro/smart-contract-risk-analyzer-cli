@@ -87,7 +87,8 @@ export function scopeOf(target: FunctionTarget): Scope {
 			node.left.type === "Identifier"
 		) {
 			const { name } = node.left
-			if (scope.locals.get(name)?.startsEmpty) {
+			const local = scope.locals.get(name)
+			if (local?.startsEmpty || local?.origin.kind === "constant") {
 				scope.assign(name, scope.originOf(node.right as ASTNode), node.right as ASTNode)
 			}
 		}

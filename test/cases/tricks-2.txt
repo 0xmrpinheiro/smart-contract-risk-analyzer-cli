@@ -554,3 +554,55 @@ contract A { address o = msg.sender; uint256 public fee; modifier ok(bool b) { r
 pragma solidity ^0.8.20;
 contract A { address o = msg.sender; uint256 public fee; modifier ok(bool b) { if (b) { emit E(); } _; } event E(); function set(uint256 f) external ok(msg.sender == o) { fee = f; } }
 
+=== R01 a local that never changes does not end the loop | loop:run@medium
+pragma solidity ^0.8.20;
+contract A { address[] users; uint256 c; uint256 cursor; bool flag; function add() external { users.push(msg.sender); } function run() external { uint256 x = 1; for (uint256 i; i < users.length && x < 10; i++) { c += 1; } } }
+
+=== R02 a counter that only moves in a branch | loop:run@medium
+pragma solidity ^0.8.20;
+contract A { address[] users; uint256 c; uint256 cursor; bool flag; function add() external { users.push(msg.sender); } function run() external { uint256 x; for (uint256 i; i < users.length && x < 10; i++) { if (flag) { x++; } c += 1; } } }
+
+=== R03 a counter of its own |
+pragma solidity ^0.8.20;
+contract A { address[] users; uint256 c; uint256 cursor; bool flag; function add() external { users.push(msg.sender); } function run() external { uint256 done; while (cursor < users.length && done < 20) { cursor += 1; done++; } } }
+
+=== R04 limit set before the stored length | loop:run@medium
+pragma solidity ^0.8.20;
+contract A { address[] users; uint256 c; uint256 cursor; bool flag; function add() external { users.push(msg.sender); } function run() external { uint256 n; n = 0; n = users.length; for (uint256 i; i < n; i++) { c += 1; } } }
+
+=== R05 limit set after the loop | loop:run@medium
+pragma solidity ^0.8.20;
+contract A { address[] users; uint256 c; uint256 cursor; bool flag; function add() external { users.push(msg.sender); } function run() external { uint256 n = users.length; for (uint256 i; i < n; i++) { c += 1; } n = 50; } }
+
+=== R06 limit set only with a flag | loop:run@medium
+pragma solidity ^0.8.20;
+contract A { address[] users; uint256 c; uint256 cursor; bool flag; function add() external { users.push(msg.sender); } function run() external { uint256 n = users.length; if (flag) n = 50; for (uint256 i; i < n; i++) { c += 1; } } }
+
+=== R07 choice without a comparison | loop:run@medium
+pragma solidity ^0.8.20;
+contract A { address[] users; uint256 c; uint256 cursor; bool flag; function add() external { users.push(msg.sender); } function run() external { uint256 n; n = users.length; n = flag ? 50 : n; for (uint256 i; i < n; i++) { c += 1; } } }
+
+=== R08 a helper whose name only contains min | loop:run@medium
+pragma solidity ^0.8.20;
+contract A { address[] users; uint256 c; uint256 cursor; bool flag; function add() external { users.push(msg.sender); } function run() external { uint256 n; n = users.length; n = admin(n); for (uint256 i; i < n; i++) { c += 1; } } }
+
+=== R09 smaller of two |
+pragma solidity ^0.8.20;
+contract A { address[] users; uint256 c; uint256 cursor; bool flag; function add() external { users.push(msg.sender); } function run() external { uint256 n = users.length; n = n < 50 ? n : 50; for (uint256 i; i < n; i++) { c += 1; } } }
+
+=== R10 cap undone | loop:run@medium
+pragma solidity ^0.8.20;
+contract A { address[] users; uint256 c; uint256 cursor; bool flag; function add() external { users.push(msg.sender); } function run() external { uint256 n = users.length; if (n > 50) n = 50; n = users.length; for (uint256 i; i < n; i++) { c += 1; } } }
+
+=== R11 origin variable replaced in a choice | txo:f@high
+pragma solidity ^0.8.20;
+contract A { address boss; uint256 x; bool flag; constructor() { boss = msg.sender; } function f() external { address o = tx.origin; flag ? o = msg.sender : o; require(o == boss); x = 1; } }
+
+=== R12 origin variable replaced behind and | txo:f@high
+pragma solidity ^0.8.20;
+contract A { address boss; uint256 x; bool flag; constructor() { boss = msg.sender; } function f() external { address o = tx.origin; flag && (o = msg.sender) != address(0); require(o == boss); x = 1; } }
+
+=== R13 origin variable replaced in an if | txo:f@high
+pragma solidity ^0.8.20;
+contract A { address boss; uint256 x; bool flag; constructor() { boss = msg.sender; } function f() external { address o = tx.origin; if (flag) { o = msg.sender; } require(o == boss); x = 1; } }
+

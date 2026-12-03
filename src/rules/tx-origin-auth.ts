@@ -35,8 +35,15 @@ export const txOriginAuthRule: RuleDefinition = {
 					node.operator === "=" &&
 					node.left.type === "Identifier"
 				) {
+					// Only code directly in the function always runs.
 					const isOptional = ancestors.some(
-						({ type }) => type === "IfStatement" || /^(For|While|DoWhile|Try)Statement$/.test(type),
+						({ type }) =>
+							![
+								"FunctionDefinition",
+								"ModifierDefinition",
+								"Block",
+								"ExpressionStatement",
+							].includes(type),
 					)
 					if (isOrigin(node.right, aliases)) {
 						aliases.add(node.left.name)

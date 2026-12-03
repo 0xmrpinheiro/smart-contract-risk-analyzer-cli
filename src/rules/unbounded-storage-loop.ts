@@ -28,9 +28,9 @@ export const unboundedStorageLoopRule: RuleDefinition = {
 			const scope = scopeOf(target)
 
 			walkFunction(target, ({ node }) => {
-				const limits = isBounded(getLoopCondition(node), scope) ? [] : findLimits(node)
+				const limits = isBounded(getLoopCondition(node), node, scope) ? [] : findLimits(node)
 				const isOpen = (limit: ASTNode): boolean =>
-					isStored(limit, node, scope) && !isCapped(limit, target, scope)
+					isStored(limit, node, scope) && !isCapped(limit, node, target, scope)
 				if (limits.some(isOpen)) {
 					findings.push(
 						createFinding(target.file, unboundedStorageLoopRule, node, {
@@ -59,7 +59,7 @@ function getLoopCondition(node: ASTNode): ASTNode | undefined {
 }
 
 /** `i < list.length && i < 10`, or `&& gasleft() > 50000` */
-function isBounded(condition: ASTNode | undefined, scope: Scope): boolean {
+function isBounded(condition: ASTNode | undefined, loop: ASTNode, scope: Scope): boolean {
 	const node = condition && unwrapParens(condition)
 	if (node?.type !== "BinaryOperation" || node.operator !== "&&") {
 		return false
@@ -67,7 +67,7 @@ function isBounded(condition: ASTNode | undefined, scope: Scope): boolean {
 
 	return [node.left, node.right].some((part) => {
 		const side = unwrapParens(part as ASTNode)
-		if (isBounded(side, scope)) {
+		if (isBounded(side, loop, scope)) {
 			return true
 		}
 		if (side.type !== "BinaryOperation" || !/^[<>]=?$/.test(side.operator)) {
@@ -76,33 +76,104 @@ function isBounded(condition: ASTNode | undefined, scope: Scope): boolean {
 		const isLess = side.operator.startsWith("<")
 		const counter = unwrapParens((isLess ? side.left : side.right) as ASTNode)
 		const limit = (isLess ? side.right : side.left) as ASTNode
-		const isCounter = counter.type === "Identifier" && scope.locals.has(counter.name)
+		const isCounter = counter.type === "Identifier" && countsIn(loop, counter.name)
 		const isFixed = ["constant", "param"].includes(scope.originOf(limit).kind)
 		return getCallName(unwrapParens(limit)) === "gasleft" || (isCounter && isFixed)
 	})
 }
 
-/** `if (n > 50) n = 50;`, or `n = Math.min(n, 50)` */
-function isCapped(limit: ASTNode, target: FunctionTarget, scope: Scope): boolean {
-	const node = unwrapParens(limit)
-	let capped = false
+/** True when every round of the loop may move this local variable on: `i++`, `done += 1`. */
+function countsIn(loop: ASTNode, name: string): boolean {
+	let found = false
+	walkAst(loop, ({ node, ancestors }) => {
+		const isStep =
+			(node.type === "UnaryOperation" && ["++", "--"].includes(node.operator)) ||
+			(node.type === "BinaryOperation" && ["+=", "-="].includes(node.operator)) ||
+			(node.type === "BinaryOperation" && node.operator === "=")
+		const target =
+			node.type === "UnaryOperation"
+				? node.subExpression
+				: node.type === "BinaryOperation"
+					? node.left
+					: undefined
+		const isSkipped = ancestors.some(({ type }) => type === "IfStatement")
+		found ||= isStep && !isSkipped && pathOf(target as ASTNode) === name
+	})
+	return found
+}
 
-	if (node.type === "Identifier" && scope.locals.has(node.name)) {
-		const { name } = node
-		walkFunction(target, ({ node: current }) => {
-			const isAssignment = current.type === "BinaryOperation" && current.operator === "="
-			const left = isAssignment ? unwrapParens(current.left as ASTNode) : undefined
-			if (isAssignment && left?.type === "Identifier" && left.name === name) {
-				const value = unwrapParens(current.right as ASTNode)
-				const isChoice =
-					value.type === "Conditional" ||
-					(value.type === "FunctionCall" && /min/i.test(getCallName(value) ?? ""))
-				capped ||= isChoice || !readsStorage(value, scope)
-			}
-		})
+/** `if (n > 50) n = 50;`, or `n = Math.min(n, 50)`, and nothing that undoes it before the loop. */
+function isCapped(limit: ASTNode, loop: ASTNode, target: FunctionTarget, scope: Scope): boolean {
+	const node = unwrapParens(limit)
+	if (node.type !== "Identifier" || !scope.locals.has(node.name)) {
+		return false
 	}
 
+	const { name } = node
+	let capped = isBinarySearch(loop, name)
+
+	walkFunction(target, ({ node: current, ancestors }) => {
+		if (
+			current.type !== "BinaryOperation" ||
+			current.operator !== "=" ||
+			pathOf(current.left as ASTNode) !== name ||
+			startOfNode(current) > startOfNode(loop)
+		) {
+			return
+		}
+
+		const value = unwrapParens(current.right as ASTNode)
+		const isDirect = ancestors.every(({ type }) => DIRECT_PARENTS.includes(type))
+		const isCompared = ancestors.some(
+			(item) => item.type === "IfStatement" && isOrdering(item.condition as ASTNode),
+		)
+		if (readsStorage(value, scope) && !isMinimum(value, scope)) {
+			capped &&= !isDirect
+		} else {
+			capped ||= isDirect || isCompared
+		}
+	})
+
 	return capped
+}
+
+/** `mid = (low + high) / 2; high = mid;` needs few rounds. */
+function isBinarySearch(loop: ASTNode, limit: string): boolean {
+	let halves = false
+	let moves = false
+	walkAst(loop, ({ node }) => {
+		if (node.type === "BinaryOperation") {
+			const isHalf = node.right.type === "NumberLiteral" && node.right.number
+			halves ||=
+				(node.operator === "/" && isHalf === "2") || (node.operator === ">>" && isHalf === "1")
+			moves ||= node.operator === "=" && pathOf(node.left as ASTNode) === limit
+		}
+		halves ||= node.type === "FunctionCall" && /^_*(average|avg|mid)/i.test(getCallName(node) ?? "")
+	})
+	return halves && moves
+}
+
+/** Code directly in the function, which always runs. */
+const DIRECT_PARENTS = ["FunctionDefinition", "ModifierDefinition", "Block", "ExpressionStatement"]
+
+function startOfNode(node: ASTNode): number {
+	return node.range?.[0] ?? 0
+}
+
+function isOrdering(node: ASTNode): boolean {
+	const current = unwrapParens(node)
+	return current.type === "BinaryOperation" && /^[<>]=?$/.test(current.operator)
+}
+
+/** The smaller of two values, where one does not come from storage. */
+function isMinimum(value: ASTNode, scope: Scope): boolean {
+	const choices =
+		value.type === "Conditional" && isOrdering(value.condition as ASTNode)
+			? [value.trueExpression, value.falseExpression]
+			: value.type === "FunctionCall" && /^_*min$/i.test(getCallName(value) ?? "")
+				? value.arguments
+				: []
+	return choices.some((choice) => !readsStorage(choice as ASTNode, scope))
 }
 
 function readsStorage(value: ASTNode, scope: Scope): boolean {
