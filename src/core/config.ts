@@ -3,6 +3,7 @@ import path from "node:path"
 
 import { SEVERITY_LEVELS } from "./constants"
 import { AnalysisFailure } from "./errors"
+import { ancestorsOf, exists, findRepositoryRoot } from "./project"
 import type { RuleOverride, Severity } from "./types"
 
 export const CONFIG_FILE = "scra.config.json"
@@ -17,22 +18,34 @@ export interface ScraConfig {
 
 const KEYS = ["exclude", "rules", "failOn", "minSeverity", "includeDependencies"]
 
+export const EMPTY_CONFIG: ScraConfig = { exclude: [], rules: new Map() }
+
+/** The nearest config file, from the target up to the repository root. */
+export async function findConfigFile(targetPath: string): Promise<string | undefined> {
+	const isDirectory = await fs.stat(targetPath).then(
+		(stats) => stats.isDirectory(),
+		() => false,
+	)
+	const start = isDirectory ? targetPath : path.dirname(targetPath)
+
+	for (const directory of ancestorsOf(start, await findRepositoryRoot(start))) {
+		const candidate = path.join(directory, CONFIG_FILE)
+		if (await exists(candidate)) {
+			return candidate
+		}
+	}
+
+	return undefined
+}
+
 /** Reads the config file. A mistake in it is an error, so a typo cannot switch off a check. */
-export async function loadConfig(
-	filePath: string,
-	ruleIds: string[],
-	required: boolean,
-): Promise<ScraConfig> {
+export async function loadConfig(filePath: string, ruleIds: string[]): Promise<ScraConfig> {
 	const name = path.basename(filePath)
 	let source: string
 
 	try {
 		source = await fs.readFile(filePath, "utf8")
-	} catch (error) {
-		const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT"
-		if (isMissing && !required) {
-			return { exclude: [], rules: new Map() }
-		}
+	} catch {
 		throw new AnalysisFailure("config", `Unable to read config file ${name}`)
 	}
 

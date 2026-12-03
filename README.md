@@ -39,6 +39,7 @@ node dist/index.js rules --no-color
 ```
 
 Pass a `.sol` file or a folder; without one, the current folder is analyzed.
+The `.sol` extension may be in capitals.
 Install or vendor the target project's
 Solidity dependencies first so imports can resolve. `--project auto` detects
 Foundry and reads its remappings, detects a Hardhat project and looks for local
@@ -52,11 +53,18 @@ dependencies, or falls back to a plain Solidity layout. Override detection with
 | `--min-severity <severity>` | Set the lowest severity shown in reports (default: `low`). |
 | `--fail-on <severity>` | Set the severity that makes the command return exit code `1` (default: `critical`). |
 | `--disable <rule-id>` | Switch off a rule. Can be repeated. |
-| `--exclude <glob>` | Do not report files that match, such as `test` or `**/*.t.sol`. Can be repeated. |
-| `--include-deps` | Also report findings in dependencies. |
-| `--strict` | Return exit code `2` when an import or a file could not be read. |
-| `--config <path>` / `--no-config` | Use another config file, or none. |
+| `--exclude <glob>` | Do not report files that match, such as `test` or `**/*.t.sol`. Can be repeated. Adds to the list in the config file. |
+| `--include-deps` / `--no-include-deps` | Report findings in dependencies, or not. |
+| `--strict` | Return exit code `2` when an import or a file could not be read, or a rule failed. |
+| `--config <path>` / `--no-config` | Use another config file, or none. Only one of the two. |
 | `--no-color` | Remove ANSI styling from text output. |
+| `--version` | Print the version. |
+
+Text output has color only in a terminal. `NO_COLOR` switches color off and
+`FORCE_COLOR=1` switches it on; `--no-color` wins over both. Control characters in
+file names and source text are printed as `\u{1b}` instead of reaching the terminal.
+
+`--json` and `--html` do not write to a `.sol` file, and they need two different paths.
 
 Severity levels are `low`, `medium`, `high`, and `critical`.
 
@@ -64,7 +72,36 @@ Severity levels are `low`, `medium`, `high`, and `critical`.
 | --- | --- |
 | `0` | No finding met the failure threshold. |
 | `1` | At least one finding met it. Findings marked `low` confidence never count. |
-| `2` | The command could not do its job: wrong usage or config, no code that could be parsed, a report that could not be written, or incomplete code with `--strict`. |
+| `2` | The command could not do its job: wrong usage or config, no code that could be parsed, output that could not be written, or an incomplete analysis with `--strict`. |
+
+If the reader of a pipe stops early, as in `| head -1`, the rest of the output is
+dropped and the exit code does not change.
+
+### Files that are analyzed
+
+The project root is the folder with `foundry.toml` or the Hardhat config, searched
+upward from the target to the repository root (the nearest folder with `.git`, or the top
+of the disk). Without one, it is the analyzed folder.
+
+`scra` searches the target folder for `.sol` files. It skips `node_modules` and `.git`
+everywhere, and these folders when they are directly under the project root:
+
+| Project | Skipped folders |
+| --- | --- |
+| Foundry | `artifacts`, `broadcast`, `cache`, `dependencies`, `out`, `script`, `test`, `lib`, and the folders in `libs` |
+| Hardhat | `artifacts`, `cache`, `coverage`, `dependencies`, `dist`, `test` |
+| Plain | `artifacts`, `cache`, `coverage`, `dependencies`, `dist`, `out` |
+
+Folders with these names deeper in the project, such as `src/lib`, are analyzed. To
+analyze a skipped folder, make it the target.
+
+Links to files and folders are followed, and each file is reported once. A link that
+leads outside the repository is not followed and gives a warning; without a repository,
+the project root is the limit. A link into a dependency folder counts as a dependency.
+
+When the target folder contains other Foundry or Hardhat projects, the report names
+them. Their code is reported, their dependencies are not, and the imports in them use
+their own settings. For exact results, scan each of them separately.
 
 ### Dependencies and missing imports
 
@@ -72,15 +109,21 @@ Code in `node_modules`, `dependencies`, the Foundry `libs` folders, or outside
 the project root is read, so that inherited code is understood, but it is not
 reported. Use `--include-deps` to change that.
 
-When an import or a file cannot be read, the rest is still analyzed and the report
-says `ANALYSIS INCOMPLETE` (`"complete": false` in JSON). Use `--strict` in CI so
-that this does not pass unnoticed.
+Remappings come from `remappings.txt` and `foundry.toml`. The longest matching context
+wins, then the longest prefix. The remappings of a library are used for the imports in
+that library. If `FOUNDRY_PROFILE` is set, its `remappings` and `libs` replace the ones
+in the default profile. Only `.sol` files are opened for an import.
+
+When an import or a file cannot be read, or a rule fails, the rest is still analyzed and
+the report says `ANALYSIS INCOMPLETE` (`"complete": false` in JSON). Use `--strict` in CI
+so that this does not pass unnoticed.
 
 ### Config file
 
-Put `scra.config.json` in the project root (the folder with `foundry.toml` or the
-Hardhat config, otherwise the folder you analyze). All keys are optional, and
-command-line flags win.
+Put `scra.config.json` in the analyzed folder or in a folder above it, up to the
+repository root. The nearest one is used, and the report names it. All keys are optional.
+Command-line flags win, except that `--exclude` adds to `exclude`. Paths in `exclude` are
+relative to the project root, also when the config file is in another folder.
 
 ```json
 {
@@ -103,14 +146,18 @@ command-line flags win.
 target.call(data); // scra-disable-line unchecked-low-level-call
 ```
 
-Without a rule id, the comment covers every rule on that line. Reports show how
-many findings were suppressed.
+Without a rule id, the comment covers every rule on that line. Only `//` comments count,
+not text inside strings or block comments. Reports show how many findings were
+suppressed.
 
 ## Scope and limitations
 
 The rules flag source patterns for human review. They can produce false
 positives or miss issues. The CLI does not verify deployed bytecode, run or prove
 anything about the code, or replace a professional review.
+
+The parser is a third-party library. It is slow on deeply nested brackets, so one such
+file can take a long time. A file must be UTF-8; other encodings may not parse.
 
 ## Development
 

@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs"
 import path from "node:path"
 
-import { parse } from "@solidity-parser/parser"
+import { ParserError, parse } from "@solidity-parser/parser"
 
 import {
 	type ASTNode,
@@ -13,20 +13,19 @@ import {
 } from "./ast"
 import { REPORT_SCHEMA_VERSION, TOOL_NAME, TOOL_VERSION } from "./constants"
 import { buildContractModels } from "./contract-model"
-import { AnalysisFailure } from "./errors"
+import { AnalysisFailure, errorCode } from "./errors"
 import { matchesGlob } from "./glob"
-import { isDependency, prepareProject, resolveImportSpecifier } from "./project"
+import { isDependency, prepareProject, realPath, resolveImportSpecifier } from "./project"
 import {
 	severityMeetsThreshold,
 	sortFindings,
 	summarizeFindings,
 	summarizeTriggeredRules,
 } from "./severity"
-import { isSuppressed } from "./suppressions"
+import { isSuppressed, readDisableComments } from "./suppressions"
 import type {
 	AnalysisContext,
 	AnalysisResult,
-	AnalysisWarning,
 	AnalyzeExecution,
 	AnalyzeOptions,
 	Confidence,
@@ -38,15 +37,24 @@ import type {
 	RuleDefinition,
 	Severity,
 } from "./types"
-import { dedupeFindings, displayPath, relativePath } from "./utils"
+import {
+	compareText,
+	dedupeFindings,
+	displayPath,
+	isNotice,
+	isSolidityFile,
+	positionAt,
+	relativePath,
+} from "./utils"
 
 export async function analyzeTarget(
 	options: AnalyzeOptions,
 	rules: RuleDefinition[],
 ): Promise<AnalyzeExecution> {
 	const cwd = options.cwd ?? process.cwd()
-	const project = await prepareProject(options.targetPath, options.projectType)
-	const { parsedFiles, warnings } = await parseProjectGraph(project, options)
+	const project = await prepareProject(options.targetPath, options.projectType, cwd)
+	const { warnings } = project
+	const parsedFiles = await parseProjectGraph(project, options)
 	const context: AnalysisContext = {
 		project,
 		parsedFiles,
@@ -56,7 +64,7 @@ export async function analyzeTarget(
 	const byPath = new Map(parsedFiles.map((file) => [file.filePath, file]))
 	const allFindings = rules
 		.filter((rule) => !options.rules?.get(rule.id)?.off)
-		.flatMap((rule) => rule.run(context))
+		.flatMap((rule) => runRule(rule, context))
 		.map((finding) => {
 			const severity = options.rules?.get(finding.ruleId)?.severity
 			return severity ? { ...finding, severity } : finding
@@ -80,7 +88,8 @@ export async function analyzeTarget(
 		projectRoot: displayPath(cwd, project.projectRoot),
 		analyzedFiles: parsedFiles.map((file) => file.relativePath),
 		entryFiles: project.entryFiles.map((filePath) => relativePath(project.projectRoot, filePath)),
-		complete: warnings.length === 0,
+		config: options.configPath && displayPath(cwd, options.configPath),
+		complete: warnings.every(isNotice),
 		warnings,
 		suppressed: uniqueFindings.length - rawFindings.length,
 		summary: summarizeFindings(rawFindings),
@@ -101,14 +110,42 @@ export async function analyzeTarget(
 	}
 }
 
+/** A rule that fails must not hide what the other rules found. */
+function runRule(rule: RuleDefinition, context: AnalysisContext): Finding[] {
+	try {
+		return rule.run(context)
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error)
+		context.project.warnings.push({
+			kind: "rule-error",
+			file: ".",
+			ruleId: rule.id,
+			detail: `This rule failed, so its findings are missing: ${reason}`,
+		})
+		return []
+	}
+}
+
 async function parseProjectGraph(
 	project: PreparedProject,
 	options: AnalyzeOptions,
-): Promise<{ parsedFiles: ParsedSource[]; warnings: AnalysisWarning[] }> {
+): Promise<ParsedSource[]> {
 	const parsedFiles = new Map<string, ParsedSource>()
-	const warnings: AnalysisWarning[] = []
 	const seen = new Set<string>()
 	const entries = new Set(project.entryFiles.map((filePath) => path.normalize(filePath)))
+	/** Links can give one file several paths. The first path seen is used for all of them. */
+	const pathByRealPath = new Map<string, string>()
+	const canonicalPath = async (filePath: string): Promise<string> => {
+		const real = await realPath(filePath)
+		const known = pathByRealPath.get(real) ?? filePath
+		pathByRealPath.set(real, known)
+		return known
+	}
+
+	for (const filePath of entries) {
+		await canonicalPath(filePath)
+	}
+
 	const queue = [...entries]
 
 	for (const filePath of queue) {
@@ -117,24 +154,25 @@ async function parseProjectGraph(
 		}
 		seen.add(filePath)
 
-		const parsed = await parseFile(filePath, project, entries, options, warnings)
+		const parsed = await parseFile(filePath, project, entries, options)
 		if (parsed) {
+			for (const item of parsed.imports) {
+				item.resolvedPath = await canonicalPath(item.resolvedPath)
+			}
 			parsedFiles.set(filePath, parsed)
 			queue.push(...parsed.imports.map((item) => item.resolvedPath))
 		}
 	}
 
 	if (![...entries].some((filePath) => parsedFiles.has(filePath))) {
-		const [first] = warnings
+		const names = [...entries].map((filePath) => displayPath(project.projectRoot, filePath))
+		const first = project.warnings.find(({ file }) => names.includes(file))
 		throw new AnalysisFailure("parse", `${first?.detail} (${first?.file})`)
 	}
 
-	return {
-		parsedFiles: [...parsedFiles.values()].sort((left, right) =>
-			left.relativePath.localeCompare(right.relativePath),
-		),
-		warnings,
-	}
+	return [...parsedFiles.values()].sort((left, right) =>
+		compareText(left.relativePath, right.relativePath),
+	)
 }
 
 async function parseFile(
@@ -142,21 +180,30 @@ async function parseFile(
 	project: PreparedProject,
 	entries: Set<string>,
 	options: AnalyzeOptions,
-	warnings: AnalysisWarning[],
 ): Promise<ParsedSource | undefined> {
-	const relative = relativePath(project.projectRoot, filePath)
-	const content = await fs.readFile(filePath, "utf8")
-	let ast: SourceUnit
+	const relative = displayPath(project.projectRoot, filePath)
+	let bytes: Buffer
 
 	try {
-		ast = parse(content, { loc: true, range: true }) as SourceUnit
+		bytes = await fs.readFile(filePath)
 	} catch (error) {
-		const reason = error instanceof Error ? error.message : "unknown error"
-		warnings.push({ kind: "parse-error", file: relative, detail: `Unable to parse: ${reason}` })
+		const detail = `Unable to read: ${errorCode(error)}`
+		project.warnings.push({ kind: "read-error", file: relative, detail })
 		return undefined
 	}
 
-	const { imports, importAliases } = await extractImports(ast, filePath, project, warnings)
+	const content = bytes.toString("utf8").replace(/^\uFEFF/u, "")
+	let syntax: Pick<ParsedSource, "ast" | "contracts" | "freeFunctions" | "disableComments">
+
+	try {
+		syntax = parseSyntax(content)
+	} catch (error) {
+		const detail = `Unable to parse: ${explainParseError(error, bytes)}`
+		project.warnings.push({ kind: "parse-error", file: relative, detail })
+		return undefined
+	}
+
+	const { imports, importAliases } = await extractImports(syntax.ast, filePath, project)
 	const isExcluded = (options.exclude ?? []).some((pattern) => matchesGlob(pattern, relative))
 	const isOwnCode = entries.has(filePath) || !isDependency(project, filePath)
 
@@ -164,22 +211,47 @@ async function parseFile(
 		filePath,
 		relativePath: relative,
 		content,
-		ast,
+		...syntax,
 		imports,
 		importAliases,
-		contracts: extractContracts(ast),
+		isReported: !isExcluded && (isOwnCode || Boolean(options.includeDependencies)),
+	}
+}
+
+function parseSyntax(
+	content: string,
+): Pick<ParsedSource, "ast" | "contracts" | "freeFunctions" | "disableComments"> {
+	const { tokens, ...ast } = parse(content, { loc: true, range: true, tokens: true })
+
+	return {
+		ast: ast as SourceUnit,
+		contracts: extractContracts(ast as SourceUnit),
 		freeFunctions: (ast.children as ASTNode[]).flatMap((node) =>
 			node.type === "FunctionDefinition" ? [describeFunction(node, "free")] : [],
 		),
-		isReported: !isExcluded && (isOwnCode || Boolean(options.includeDependencies)),
+		disableComments: readDisableComments(tokens ?? [], content),
 	}
+}
+
+/** The parser's own message is not useful for a wrong encoding, or when the parser itself fails. */
+function explainParseError(error: unknown, bytes: Buffer): string {
+	const text = bytes.toString("utf8")
+
+	if (text.includes("\0")) {
+		return "the file is not UTF-8 text. It may be UTF-16 or binary."
+	}
+
+	if (text.includes("\uFFFD")) {
+		return "the file is not valid UTF-8."
+	}
+
+	return error instanceof ParserError ? error.message : "the Solidity syntax is not valid."
 }
 
 async function extractImports(
 	ast: SourceUnit,
 	importerPath: string,
 	project: PreparedProject,
-	warnings: AnalysisWarning[],
 ): Promise<Pick<ParsedSource, "imports" | "importAliases">> {
 	const imports: ParsedSource["imports"] = []
 	const importAliases = new Map<string, string>()
@@ -199,10 +271,10 @@ async function extractImports(
 		if (resolvedPath) {
 			imports.push({ specifier: node.path, resolvedPath: path.normalize(resolvedPath) })
 		} else {
-			warnings.push({
+			project.warnings.push({
 				kind: "unresolved-import",
-				file: relativePath(project.projectRoot, importerPath),
-				detail: `Unable to resolve import "${node.path}"`,
+				file: displayPath(project.projectRoot, importerPath),
+				detail: `Unable to resolve import "${node.path}"${isSolidityFile(node.path) ? "" : " to a .sol file"}`,
 			})
 		}
 	}
@@ -366,13 +438,6 @@ function resolveSpan(
 	const [endLine, endColumn] = positionAt(content, end)
 
 	return { line, column, endLine, endColumn }
-}
-
-function positionAt(content: string, offset: number): [number, number] {
-	const before = content.slice(0, offset)
-	const line = before.split("\n").length
-
-	return [line, offset - (before.lastIndexOf("\n") + 1) + 1]
 }
 
 /** The part before the body, such as `function f(uint a) external` or a loop header. */

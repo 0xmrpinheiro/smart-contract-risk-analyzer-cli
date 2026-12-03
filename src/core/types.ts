@@ -59,7 +59,9 @@ export interface AnalysisResult {
 	projectRoot: string
 	analyzedFiles: string[]
 	entryFiles: string[]
-	/** False when an import or file could not be read. */
+	/** The config file that was used, if any. */
+	config?: string
+	/** False when some code could not be read, or a rule failed. */
 	complete: boolean
 	warnings: AnalysisWarning[]
 	suppressed: number
@@ -69,8 +71,10 @@ export interface AnalysisResult {
 }
 
 export interface AnalysisWarning {
-	kind: "unresolved-import" | "parse-error"
+	kind: "unresolved-import" | "parse-error" | "read-error" | "rule-error" | "nested-project"
 	file: string
+	/** Set for `rule-error`. */
+	ruleId?: string
 	detail: string
 }
 
@@ -88,6 +92,8 @@ export interface AnalyzeOptions {
 	exclude?: string[]
 	includeDependencies?: boolean
 	rules?: Map<string, RuleOverride>
+	/** Shown in the reports. */
+	configPath?: string
 }
 
 export interface RuleDefinition {
@@ -148,6 +154,14 @@ export interface ContractMetadata {
 	node: ContractDefinition
 }
 
+/** A `// scra-disable-line` or `// scra-disable-next-line` comment. */
+export interface DisableComment {
+	/** The line it covers. */
+	line: number
+	/** Empty means every rule. */
+	ruleIds: string[]
+}
+
 export interface ParsedSource {
 	filePath: string
 	relativePath: string
@@ -158,13 +172,24 @@ export interface ParsedSource {
 	importAliases: Map<string, string>
 	contracts: ContractMetadata[]
 	freeFunctions: FunctionMetadata[]
+	disableComments: DisableComment[]
 	/** False for dependencies and excluded files: they are read but not reported. */
 	isReported: boolean
 }
 
 export interface Remapping {
+	/** Start of the paths, relative to the folder that has the mapping, that it applies to. */
+	context?: string
 	prefix: string
 	target: string
+}
+
+/** A folder with its own import settings: the project, a library, or a nested project. */
+export interface ImportScope {
+	root: string
+	remappings: Remapping[]
+	/** Absolute paths. */
+	libraryDirs: string[]
 }
 
 export interface PreparedProject {
@@ -173,10 +198,16 @@ export interface PreparedProject {
 	projectType: ResolvedProjectType
 	entryFiles: string[]
 	remappings: Remapping[]
+	/** Absolute paths of the Foundry `libs` folders. */
+	libraryDirs: string[]
 	/** Project-relative folders that hold other people's code. */
 	dependencyDirs: string[]
 	/** Where a search for node_modules stops. */
 	repositoryRoot: string
+	/** Problems found while preparing the project and resolving its imports. */
+	warnings: AnalysisWarning[]
+	/** Import settings by folder. Undefined means that the folder has none. */
+	scopes: Map<string, ImportScope | undefined>
 }
 
 export interface AnalysisContext {

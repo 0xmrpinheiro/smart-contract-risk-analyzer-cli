@@ -1,10 +1,20 @@
-import { promises as fs } from "node:fs"
+import { promises as fs, type Dirent } from "node:fs"
 import path from "node:path"
 
 import { parse as parseToml } from "smol-toml"
 
-import { AnalysisFailure } from "./errors"
-import type { PreparedProject, ProjectType, Remapping, ResolvedProjectType } from "./types"
+import { AnalysisFailure, errorCode, isMissing } from "./errors"
+import type {
+	AnalysisWarning,
+	ImportScope,
+	PreparedProject,
+	ProjectType,
+	Remapping,
+	ResolvedProjectType,
+} from "./types"
+import { compareText, displayPath, isInside, isSolidityFile, toPosixPath } from "./utils"
+
+const FOUNDRY_CONFIG_FILE = "foundry.toml"
 
 const HARDHAT_CONFIG_FILES = [
 	"hardhat.config.ts",
@@ -13,36 +23,31 @@ const HARDHAT_CONFIG_FILES = [
 	"hardhat.config.mjs",
 ]
 
-const ENTRY_IGNORE_DIRS: Record<ResolvedProjectType, Set<string>> = {
-	foundry: new Set([
-		".git",
-		"artifacts",
-		"broadcast",
-		"cache",
-		"dependencies",
-		"lib",
-		"node_modules",
-		"out",
-		"script",
-		"test",
-	]),
-	hardhat: new Set([".git", "artifacts", "cache", "coverage", "dist", "node_modules", "test"]),
-	plain: new Set([".git", "artifacts", "cache", "coverage", "dist", "node_modules", "out"]),
+/** Ignored at any depth. */
+const ALWAYS_IGNORED = [".git", "node_modules"]
+
+/** Ignored only directly under a project root, next to the dependency folders. */
+const ROOT_IGNORE_DIRS: Record<ResolvedProjectType, string[]> = {
+	foundry: ["artifacts", "broadcast", "cache", "out", "script", "test"],
+	hardhat: ["artifacts", "cache", "coverage", "dist", "test"],
+	plain: ["artifacts", "cache", "coverage", "dist", "out"],
 }
 
 export async function prepareProject(
 	targetPath: string,
 	explicitProjectType: ProjectType,
+	cwd = process.cwd(),
 ): Promise<PreparedProject> {
 	const resolvedTarget = path.resolve(targetPath)
-	const targetStats = await safeStat(resolvedTarget)
+	const shownTarget = displayPath(cwd, resolvedTarget)
+	const targetStats = await fs.stat(resolvedTarget).catch((error) => {
+		throw isMissing(error)
+			? new AnalysisFailure("usage", `Target does not exist: ${shownTarget}`)
+			: new AnalysisFailure("io", `Unable to read target ${shownTarget}: ${errorCode(error)}`)
+	})
 
-	if (!targetStats) {
-		throw new AnalysisFailure("usage", `Target does not exist: ${resolvedTarget}`)
-	}
-
-	if (targetStats.isFile() && path.extname(resolvedTarget) !== ".sol") {
-		throw new AnalysisFailure("usage", `Target file must be a Solidity file: ${resolvedTarget}`)
+	if (targetStats.isFile() && !isSolidityFile(resolvedTarget)) {
+		throw new AnalysisFailure("usage", `Target file must be a Solidity file: ${shownTarget}`)
 	}
 
 	const detectionBase = targetStats.isDirectory() ? resolvedTarget : path.dirname(resolvedTarget)
@@ -51,34 +56,48 @@ export async function prepareProject(
 	const projectType =
 		explicitProjectType === "auto" ? (detected?.projectType ?? "plain") : explicitProjectType
 	const projectRoot = detected?.projectRoot ?? detectionBase
-	const { remappings, libraryDirs } = await loadSolidityConfig(projectRoot, projectType)
-	const dependencyDirs = ["node_modules", "dependencies", ...libraryDirs]
-	const entryFiles = await discoverEntryFiles(
-		resolvedTarget,
-		targetStats.isDirectory(),
-		projectType,
-		new Set(dependencyDirs.map((directory) => path.resolve(projectRoot, directory))),
+	const warnings: AnalysisWarning[] = []
+	const { remappings, libraryDirs } = await loadSolidityConfig(
+		projectRoot,
+		projectType === "foundry",
+		(filePath, error) => warnings.push(readWarning(projectRoot, filePath, error)),
 	)
-
-	if (entryFiles.length === 0) {
-		throw new AnalysisFailure("usage", `No Solidity files found under target: ${resolvedTarget}`)
-	}
-
-	return {
+	const project: PreparedProject = {
 		projectRoot,
 		targetPath: resolvedTarget,
 		projectType,
-		entryFiles,
+		entryFiles: [resolvedTarget],
 		remappings,
-		dependencyDirs,
+		libraryDirs: libraryDirs.map((folder) => path.resolve(projectRoot, folder)),
+		dependencyDirs: ["node_modules", "dependencies", ...libraryDirs],
 		repositoryRoot,
+		warnings,
+		scopes: new Map(),
 	}
+
+	if (targetStats.isDirectory()) {
+		project.entryFiles = await discoverEntryFiles(project)
+	}
+
+	if (project.entryFiles.length === 0) {
+		const [problem] = warnings.filter((warning) => warning.kind === "read-error")
+		throw problem
+			? new AnalysisFailure("io", `${problem.detail} (${problem.file})`)
+			: new AnalysisFailure("usage", `No Solidity files found under target: ${shownTarget}`)
+	}
+
+	return project
+}
+
+function readWarning(projectRoot: string, filePath: string, error: unknown): AnalysisWarning {
+	const file = displayPath(projectRoot, filePath)
+	return { kind: "read-error", file, detail: `Unable to read: ${errorCode(error)}` }
 }
 
 /** The nearest folder with `.git`. Without one, the whole disk counts as the repository. */
-async function findRepositoryRoot(startDirectory: string): Promise<string> {
+export async function findRepositoryRoot(startDirectory: string): Promise<string> {
 	for (const directory of ancestorsOf(startDirectory)) {
-		if (await safeStat(path.join(directory, ".git"))) {
+		if (await exists(path.join(directory, ".git"))) {
 			return directory
 		}
 	}
@@ -86,11 +105,12 @@ async function findRepositoryRoot(startDirectory: string): Promise<string> {
 	return path.parse(startDirectory).root
 }
 
-function ancestorsOf(startDirectory: string): string[] {
+/** The folder itself and the folders above it, up to `last`. */
+export function ancestorsOf(startDirectory: string, last?: string): string[] {
 	const directories = [startDirectory]
 	let parent = path.dirname(startDirectory)
 
-	while (parent !== directories.at(-1)) {
+	while (directories.at(-1) !== last && parent !== directories.at(-1)) {
 		directories.push(parent)
 		parent = path.dirname(parent)
 	}
@@ -103,71 +123,187 @@ async function detectProject(
 	repositoryRoot: string,
 	wanted: ProjectType,
 ): Promise<{ projectRoot: string; projectType: ResolvedProjectType } | undefined> {
-	const canBe = (type: ResolvedProjectType): boolean => wanted === "auto" || wanted === type
-
-	for (const directory of ancestorsOf(startDirectory)) {
-		if (canBe("foundry") && (await safeStat(path.join(directory, "foundry.toml")))) {
-			return { projectRoot: directory, projectType: "foundry" }
-		}
-
-		if (canBe("hardhat") && (await hasHardhatMarkers(directory))) {
-			return { projectRoot: directory, projectType: "hardhat" }
-		}
-
-		if (directory === repositoryRoot) {
-			return undefined
+	for (const directory of ancestorsOf(startDirectory, repositoryRoot)) {
+		for (const projectType of await projectTypesOf(directory)) {
+			if (wanted === "auto" || wanted === projectType) {
+				return { projectRoot: directory, projectType }
+			}
 		}
 	}
 
 	return undefined
 }
 
-async function hasHardhatMarkers(directory: string): Promise<boolean> {
+async function projectTypesOf(directory: string): Promise<Array<"foundry" | "hardhat">> {
+	const types: Array<"foundry" | "hardhat"> = []
+
+	if (await exists(path.join(directory, FOUNDRY_CONFIG_FILE))) {
+		types.push("foundry")
+	}
+
 	for (const configName of HARDHAT_CONFIG_FILES) {
-		if (await safeStat(path.join(directory, configName))) {
-			return true
+		if (await exists(path.join(directory, configName))) {
+			types.push("hardhat")
+			break
 		}
 	}
 
-	return false
+	return types
 }
 
-async function discoverEntryFiles(
-	targetPath: string,
-	targetIsDirectory: boolean,
-	projectType: ResolvedProjectType,
-	dependencyDirs: Set<string>,
-): Promise<string[]> {
-	if (!targetIsDirectory) {
-		return [targetPath]
+interface Walk {
+	project: PreparedProject
+	realRoot: string
+	/** Real paths of folders to skip. */
+	ignored: Set<string>
+	/** Real paths, so that a link cannot lead to the same code twice or into a loop. */
+	seen: Set<string>
+	/** Followed last, so that code keeps its own path and not the one of a link to it. */
+	links: string[]
+	found: string[]
+}
+
+async function discoverEntryFiles(project: PreparedProject): Promise<string[]> {
+	const { projectRoot, projectType, targetPath, dependencyDirs } = project
+	const realTarget = await realPath(targetPath)
+	const walk: Walk = {
+		project,
+		realRoot: await realPath(projectRoot),
+		ignored: new Set(),
+		seen: new Set(),
+		links: [],
+		found: [],
+	}
+	ignoreFolders(walk, walk.realRoot, [...ROOT_IGNORE_DIRS[projectType], ...dependencyDirs])
+	await walkDirectory(walk, targetPath, realTarget)
+
+	const hasRepository = project.repositoryRoot !== path.parse(projectRoot).root
+	const boundary = hasRepository ? await realPath(project.repositoryRoot) : walk.realRoot
+	for (const link of walk.links) {
+		await followLink(walk, link, [boundary, realTarget])
 	}
 
-	const discovered: string[] = []
-	await walkDirectory(targetPath, ENTRY_IGNORE_DIRS[projectType], dependencyDirs, discovered)
-	return discovered.sort((left, right) => left.localeCompare(right))
+	return walk.found.sort((left, right) =>
+		compareText(displayPath(projectRoot, left), displayPath(projectRoot, right)),
+	)
 }
 
-async function walkDirectory(
-	directory: string,
-	ignoreDirs: Set<string>,
-	dependencyDirs: Set<string>,
-	discovered: string[],
-): Promise<void> {
-	const entries = await fs.readdir(directory, { withFileTypes: true })
+/** Skips these folders under a project root, whichever path leads to them. */
+function ignoreFolders(walk: Walk, realRoot: string, names: string[]): void {
+	for (const name of names) {
+		walk.ignored.add(path.resolve(realRoot, name))
+	}
+}
 
-	for (const entry of entries) {
+async function walkDirectory(walk: Walk, directory: string, realDirectory: string): Promise<void> {
+	if (walk.seen.has(realDirectory)) {
+		return
+	}
+	walk.seen.add(realDirectory)
+
+	const { project } = walk
+	let entries: Dirent[]
+
+	try {
+		entries = await fs.readdir(directory, { withFileTypes: true })
+	} catch (error) {
+		project.warnings.push(readWarning(project.projectRoot, directory, error))
+		return
+	}
+
+	if (directory !== project.projectRoot && realDirectory !== walk.realRoot) {
+		await noteNestedProject(walk, directory, realDirectory)
+	}
+
+	for (const entry of entries.sort((left, right) => compareText(left.name, right.name))) {
 		const absolutePath = path.join(directory, entry.name)
+		const real = path.join(realDirectory, entry.name)
 
-		if (entry.isDirectory()) {
-			if (!ignoreDirs.has(entry.name) && !dependencyDirs.has(absolutePath)) {
-				await walkDirectory(absolutePath, ignoreDirs, dependencyDirs, discovered)
-			}
+		if (ALWAYS_IGNORED.includes(entry.name) || walk.ignored.has(real)) {
 			continue
 		}
 
-		if (entry.isFile() && path.extname(entry.name) === ".sol") {
-			discovered.push(absolutePath)
+		if (entry.isSymbolicLink()) {
+			walk.links.push(absolutePath)
+		} else if (entry.isDirectory()) {
+			await walkDirectory(walk, absolutePath, real)
+		} else if (entry.isFile() && isSolidityFile(entry.name)) {
+			addFile(walk, absolutePath, real)
 		}
+	}
+}
+
+function addFile(walk: Walk, filePath: string, real: string): void {
+	if (!walk.seen.has(real)) {
+		walk.seen.add(real)
+		walk.found.push(filePath)
+	}
+}
+
+/** Code in a nested project is reported, but its own dependencies are not. */
+async function noteNestedProject(walk: Walk, directory: string, real: string): Promise<void> {
+	const [projectType] = await projectTypesOf(directory)
+	if (!projectType) {
+		return
+	}
+
+	const { project } = walk
+	const scope = projectType === "foundry" ? await loadScope(project, directory, false) : undefined
+	const dependencyDirs = [
+		"dependencies",
+		...(scope?.libraryDirs ?? []).map((folder) => path.relative(directory, folder)),
+	]
+	ignoreFolders(walk, real, [...ROOT_IGNORE_DIRS[projectType], ...dependencyDirs])
+
+	const relative = path.relative(project.projectRoot, directory)
+	project.dependencyDirs.push(...dependencyDirs.map((folder) => path.join(relative, folder)))
+	project.warnings.push({
+		kind: "nested-project",
+		file: displayPath(project.projectRoot, directory),
+		detail: `This folder is a ${projectType} project of its own. Scan it separately for exact results.`,
+	})
+}
+
+async function followLink(walk: Walk, link: string, boundaries: string[]): Promise<void> {
+	const { project, realRoot } = walk
+	let real: string
+	let isDirectory: boolean
+	let isFile: boolean
+
+	try {
+		real = await fs.realpath(link)
+		const stats = await fs.stat(real)
+		isDirectory = stats.isDirectory()
+		isFile = stats.isFile() && isSolidityFile(link)
+	} catch (error) {
+		// A broken link to something else hides no code.
+		if (isSolidityFile(link) || !isMissing(error)) {
+			project.warnings.push(readWarning(project.projectRoot, link, error))
+		}
+		return
+	}
+
+	if (!isDirectory && !isFile) {
+		return
+	}
+
+	if (!boundaries.some((boundary) => isInside(boundary, real))) {
+		project.warnings.push({
+			kind: "read-error",
+			file: displayPath(project.projectRoot, link),
+			detail: "This link leads outside the repository and was not followed.",
+		})
+		return
+	}
+
+	if (inDependencyFolder(project, path.relative(realRoot, real))) {
+		return
+	}
+
+	if (isDirectory) {
+		await walkDirectory(walk, link, real)
+	} else {
+		addFile(walk, link, real)
 	}
 }
 
@@ -178,67 +314,162 @@ export async function resolveImportSpecifier(
 ): Promise<string | undefined> {
 	const normalizedSpecifier = specifier.replaceAll("\\", "/")
 	const candidates = new Set<string>()
+	const folders = [path.dirname(importerPath), path.dirname(await realPath(importerPath))]
 
 	if (normalizedSpecifier.startsWith(".")) {
-		addSolidityCandidates(candidates, path.resolve(path.dirname(importerPath), normalizedSpecifier))
+		for (const folder of folders) {
+			addSolidityCandidates(candidates, path.resolve(folder, normalizedSpecifier))
+		}
 	} else {
-		const matchedRemappings = [...project.remappings].sort(
-			(left, right) => right.prefix.length - left.prefix.length,
-		)
+		const scopes = await importScopes(project, importerPath)
+		addRemappedCandidates(candidates, project, scopes, importerPath, normalizedSpecifier)
 
-		for (const remapping of matchedRemappings) {
-			if (normalizedSpecifier.startsWith(remapping.prefix)) {
-				const suffix = normalizedSpecifier.slice(remapping.prefix.length)
-				addSolidityCandidates(candidates, path.join(project.projectRoot, remapping.target, suffix))
+		for (const directory of scopes.flatMap((scope) => scope.libraryDirs)) {
+			addFoundryLibraryCandidates(candidates, directory, normalizedSpecifier)
+		}
+
+		// A package manager may link a package into place. Its own packages are near its real folder.
+		for (const start of [...folders].reverse().concat(project.projectRoot)) {
+			for (const directory of ancestorsOf(start, project.repositoryRoot)) {
+				addSolidityCandidates(candidates, path.join(directory, "node_modules", normalizedSpecifier))
 			}
 		}
 
-		if (project.projectType === "foundry") {
-			addSolidityCandidates(candidates, path.join(project.projectRoot, "lib", normalizedSpecifier))
-			addFoundryLibraryCandidates(candidates, project.projectRoot, normalizedSpecifier)
+		for (const { root } of scopes) {
+			addSolidityCandidates(candidates, path.join(root, normalizedSpecifier))
+			addSolidityCandidates(candidates, path.join(root, "contracts", normalizedSpecifier))
+			addSolidityCandidates(candidates, path.join(root, "src", normalizedSpecifier))
 		}
-
-		for (const directory of ancestorsOf(project.projectRoot)) {
-			addSolidityCandidates(candidates, path.join(directory, "node_modules", normalizedSpecifier))
-			if (directory === project.repositoryRoot) {
-				break
-			}
-		}
-
-		addSolidityCandidates(candidates, path.join(project.projectRoot, normalizedSpecifier))
-		addSolidityCandidates(
-			candidates,
-			path.join(project.projectRoot, "contracts", normalizedSpecifier),
-		)
-		addSolidityCandidates(candidates, path.join(project.projectRoot, "src", normalizedSpecifier))
 	}
 
 	for (const candidate of candidates) {
-		if ((await safeStat(candidate))?.isFile()) {
-			return candidate
+		try {
+			if ((await fs.stat(candidate)).isFile() && isSolidityFile(await fs.realpath(candidate))) {
+				return candidate
+			}
+		} catch (error) {
+			if (!isMissing(error)) {
+				project.warnings.push({
+					kind: "read-error",
+					file: displayPath(project.projectRoot, importerPath),
+					detail: `Unable to read import "${specifier}": ${errorCode(error)}`,
+				})
+			}
 		}
 	}
 
 	return undefined
 }
 
-function addFoundryLibraryCandidates(
-	candidates: Set<string>,
-	projectRoot: string,
-	specifier: string,
-): void {
-	const segments = specifier.split("/")
+/** The folders whose import settings apply to a file, nearest first. The project comes last. */
+async function importScopes(
+	project: PreparedProject,
+	importerPath: string,
+): Promise<ImportScope[]> {
+	const { projectRoot, remappings, libraryDirs } = project
+	const scopes: ImportScope[] = [{ root: projectRoot, remappings, libraryDirs }]
+	const below = ancestorsOf(path.dirname(importerPath), project.repositoryRoot)
+		.filter((directory) => !isInside(directory, projectRoot))
+		.reverse()
 
-	if (segments.length === 0) {
-		return
+	for (const directory of below) {
+		const parent = path.dirname(directory)
+		const isLibrary = scopes.some((scope) => scope.libraryDirs.includes(parent))
+		const scope = await loadScope(project, directory, isLibrary)
+		if (scope) {
+			scopes.unshift(scope)
+		}
 	}
 
-	const [libraryName, ...rest] = segments
+	return scopes
+}
+
+/** Reads the import settings of a library or a nested project. */
+async function loadScope(
+	project: PreparedProject,
+	directory: string,
+	isLibrary: boolean,
+): Promise<ImportScope | undefined> {
+	if (!project.scopes.has(directory)) {
+		const isScope =
+			isLibrary ||
+			(await exists(path.join(directory, "remappings.txt"))) ||
+			(await projectTypesOf(directory)).length > 0
+		project.scopes.set(directory, isScope ? await readScope(project, directory) : undefined)
+	}
+
+	return project.scopes.get(directory)
+}
+
+async function readScope(project: PreparedProject, root: string): Promise<ImportScope> {
+	const onError = (filePath: string, error: unknown): void => {
+		project.warnings.push(readWarning(project.projectRoot, filePath, error))
+	}
+
+	try {
+		const { remappings, libraryDirs } = await loadSolidityConfig(root, true, onError)
+		return {
+			root,
+			remappings,
+			libraryDirs: libraryDirs.map((folder) => path.resolve(root, folder)),
+		}
+	} catch (error) {
+		// Other people's broken settings must not stop the analysis.
+		if (!(error instanceof AnalysisFailure)) {
+			throw error
+		}
+		project.warnings.push({
+			kind: "read-error",
+			file: displayPath(project.projectRoot, root),
+			detail: error.message,
+		})
+		return { root, remappings: [], libraryDirs: [path.join(root, "lib")] }
+	}
+}
+
+/** Like forge: the longest context wins, then the longest prefix. */
+function addRemappedCandidates(
+	candidates: Set<string>,
+	project: PreparedProject,
+	scopes: ImportScope[],
+	importerPath: string,
+	specifier: string,
+): void {
+	const matches = [...scopes].reverse().flatMap(({ root, remappings }) => {
+		const importer = toPosixPath(path.relative(root, importerPath))
+		const depth = path.relative(project.projectRoot, root).length
+
+		return remappings
+			.filter(
+				({ context = "", prefix }) => importer.startsWith(context) && specifier.startsWith(prefix),
+			)
+			.map(({ context = "", prefix, target }) => ({
+				contextLength: depth + context.length,
+				prefix,
+				folder: path.resolve(root, target),
+			}))
+	})
+	matches.sort(
+		(left, right) =>
+			right.contextLength - left.contextLength || right.prefix.length - left.prefix.length,
+	)
+
+	for (const { prefix, folder } of matches) {
+		addSolidityCandidates(candidates, path.join(folder, specifier.slice(prefix.length)))
+	}
+}
+
+function addFoundryLibraryCandidates(
+	candidates: Set<string>,
+	libraryDir: string,
+	specifier: string,
+): void {
+	const [libraryName, ...rest] = specifier.split("/")
 	const suffix = rest.join("/")
 
-	addSolidityCandidates(candidates, path.join(projectRoot, "lib", libraryName, suffix))
-	addSolidityCandidates(candidates, path.join(projectRoot, "lib", libraryName, "src", suffix))
-	addSolidityCandidates(candidates, path.join(projectRoot, "lib", libraryName, "contracts", suffix))
+	addSolidityCandidates(candidates, path.join(libraryDir, libraryName, suffix))
+	addSolidityCandidates(candidates, path.join(libraryDir, libraryName, "src", suffix))
+	addSolidityCandidates(candidates, path.join(libraryDir, libraryName, "contracts", suffix))
 
 	// The mappings forge works out by itself after `forge install` of OpenZeppelin.
 	for (const [scope, folder] of [
@@ -248,38 +479,40 @@ function addFoundryLibraryCandidates(
 		if (specifier.startsWith(scope)) {
 			addSolidityCandidates(
 				candidates,
-				path.join(projectRoot, "lib", folder, "contracts", specifier.slice(scope.length)),
+				path.join(libraryDir, folder, "contracts", specifier.slice(scope.length)),
 			)
 		}
 	}
 }
 
+/** Only `.sol` files: an import must not make the tool open anything else. */
 function addSolidityCandidates(candidates: Set<string>, candidatePath: string): void {
-	candidates.add(path.normalize(candidatePath))
-
-	if (path.extname(candidatePath) !== ".sol") {
-		candidates.add(path.normalize(`${candidatePath}.sol`))
-	}
+	candidates.add(
+		path.normalize(isSolidityFile(candidatePath) ? candidatePath : `${candidatePath}.sol`),
+	)
 }
 
 async function loadSolidityConfig(
-	projectRoot: string,
-	projectType: ResolvedProjectType,
+	root: string,
+	isFoundry: boolean,
+	onError: (filePath: string, error: unknown) => void,
 ): Promise<{ remappings: Remapping[]; libraryDirs: string[] }> {
-	const remappings = new Map<string, string>()
-	const libraryDirs = new Set(projectType === "foundry" ? ["lib"] : [])
+	const remappings = new Map<string, Remapping>()
+	const libraryDirs = new Set(isFoundry ? ["lib"] : [])
 	const add = (entry: string): void => {
-		// `context:prefix=target`: the context narrows a mapping, which is not needed here.
-		const separator = entry.indexOf("=")
-		const prefix = entry.slice(0, separator).split(":").at(-1)?.trim()
-		const target = entry.slice(separator + 1).trim()
+		// `context:prefix=target`, where the context is optional.
+		const [, context, prefix, target] = entry.match(/^(?:([^:=]*):)?([^=]+)=(.+)$/u) ?? []
+		const trimmed = { context: context?.trim().replace(/^\.\//u, ""), prefix: prefix?.trim() }
 
-		if (separator > 0 && prefix && target) {
-			remappings.set(prefix, target)
+		if (trimmed.prefix && target?.trim()) {
+			remappings.set(`${trimmed.context ?? ""}:${trimmed.prefix}`, {
+				context: trimmed.context || undefined,
+				prefix: trimmed.prefix,
+				target: target.trim(),
+			})
 		}
 	}
-
-	const remappingsFile = await safeReadFile(path.join(projectRoot, "remappings.txt"))
+	const remappingsFile = await readOptional(path.join(root, "remappings.txt"), onError)
 
 	for (const line of remappingsFile?.split(/\r?\n/u) ?? []) {
 		if (!line.trim().startsWith("#")) {
@@ -287,10 +520,9 @@ async function loadSolidityConfig(
 		}
 	}
 
-	const foundryToml =
-		projectType === "foundry"
-			? await safeReadFile(path.join(projectRoot, "foundry.toml"))
-			: undefined
+	const foundryToml = isFoundry
+		? await readOptional(path.join(root, FOUNDRY_CONFIG_FILE), onError)
+		: undefined
 
 	if (foundryToml) {
 		const profile = readFoundryProfile(foundryToml)
@@ -300,10 +532,7 @@ async function loadSolidityConfig(
 		}
 	}
 
-	return {
-		remappings: [...remappings.entries()].map(([prefix, target]) => ({ prefix, target })),
-		libraryDirs: [...libraryDirs],
-	}
+	return { remappings: [...remappings.values()], libraryDirs: [...libraryDirs] }
 }
 
 function readFoundryProfile(source: string): { remappings: string[]; libs: string[] } {
@@ -316,46 +545,60 @@ function readFoundryProfile(source: string): { remappings: string[]; libs: strin
 		throw new AnalysisFailure("config", `Unable to read foundry.toml: ${reason}`)
 	}
 
-	const profiles = parsed.profile as { default?: Record<string, unknown> } | undefined
+	const profiles = (parsed.profile ?? {}) as Record<string, Record<string, unknown> | undefined>
+	const profile = { ...profiles.default, ...profiles[process.env.FOUNDRY_PROFILE || "default"] }
 	const strings = (value: unknown): string[] =>
-		Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
+		[value].flat().filter((item): item is string => typeof item === "string")
 
 	return {
-		remappings: strings(profiles?.default?.remappings ?? parsed.remappings),
-		libs: strings(profiles?.default?.libs),
+		remappings: strings(profile.remappings ?? parsed.remappings),
+		libs: strings(profile.libs),
 	}
 }
 
 /** Code the project only uses: installed packages, libraries, files outside the root. */
 export function isDependency(project: PreparedProject, filePath: string): boolean {
-	const relative = path.relative(project.projectRoot, filePath)
+	return (
+		!isInside(project.projectRoot, filePath) ||
+		inDependencyFolder(project, path.relative(project.projectRoot, filePath))
+	)
+}
 
-	if (relative.startsWith("..") || path.isAbsolute(relative)) {
-		return true
-	}
+function inDependencyFolder(project: PreparedProject, relative: string): boolean {
+	const posix = toPosixPath(relative)
 
-	const posix = relative.split(path.sep).join("/")
 	return (
 		posix.split("/").includes("node_modules") ||
 		project.dependencyDirs.some((directory) => {
 			const folder = path.posix.normalize(directory.replaceAll("\\", "/")).replace(/\/$/, "")
-			return posix.startsWith(`${folder}/`)
+			return `${posix}/`.startsWith(`${folder}/`)
 		})
 	)
 }
 
-async function safeReadFile(filePath: string): Promise<string | undefined> {
+async function readOptional(
+	filePath: string,
+	onError: (filePath: string, error: unknown) => void,
+): Promise<string | undefined> {
 	try {
 		return await fs.readFile(filePath, "utf8")
-	} catch {
+	} catch (error) {
+		if (!isMissing(error)) {
+			onError(filePath, error)
+		}
 		return undefined
 	}
 }
 
-async function safeStat(filePath: string): Promise<import("node:fs").Stats | undefined> {
-	try {
-		return await fs.stat(filePath)
-	} catch {
-		return undefined
-	}
+/** The path without links, or the path itself if it cannot be read. */
+export async function realPath(filePath: string): Promise<string> {
+	return fs.realpath(filePath).catch(() => filePath)
+}
+
+/** True also when something is there that cannot be read. */
+export async function exists(filePath: string): Promise<boolean> {
+	return fs.stat(filePath).then(
+		() => true,
+		(error) => !isMissing(error),
+	)
 }

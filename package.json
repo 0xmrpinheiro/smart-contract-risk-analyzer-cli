@@ -4,14 +4,12 @@
 	"description": "Fully free and open-source Solidity smart contract risk analyzer with CLI, JSON, and HTML reports.",
 	"license": "GPL-3.0-or-later",
 	"type": "module",
-	"main": "./dist/index.js",
-	"types": "./dist/index.d.ts",
 	"bin": {
 		"scra": "./dist/index.js"
 	},
 	"files": ["dist", "README.md", "LICENSE"],
 	"engines": {
-		"node": ">=20"
+		"node": ">=22"
 	},
 	"scripts": {
 		"build": "tsup",
