@@ -40,6 +40,7 @@ describe("remappings", () => {
 				"foundry.toml": "",
 				"remappings.txt":
 					"dep/=lib/v0/\n./src/a:dep/=lib/v1/\nsrc/a/b:dep/=lib/v2/\nsrc/a:dep/long/=lib/v3/\n",
+				"lib/v3/F.sol": "",
 			},
 			[
 				["src/T.sol", "dep/D.sol", "lib/v0/D.sol"],
@@ -234,6 +235,24 @@ describe("other lookups", () => {
 					path.join(root, "node_modules", "a"),
 					"junction",
 				)
+			},
+		)
+	})
+
+	test("take the package next to the real folder before the one next to the link", async () => {
+		const store = "node_modules/.pnpm/a@1/node_modules"
+		await check(
+			{
+				"hardhat.config.js": "",
+				[`${store}/a/A.sol`]: "",
+				[`${store}/b/B.sol`]: "",
+				"node_modules/b/B.sol": "",
+				"contracts/T.sol": "",
+			},
+			[["link/A.sol", "b/B.sol", `${store}/b/B.sol`]],
+			async (root) => {
+				await fs.rm(path.join(root, "link"), { recursive: true })
+				await fs.symlink(path.join(root, store, "a"), path.join(root, "link"), "junction")
 			},
 		)
 	})

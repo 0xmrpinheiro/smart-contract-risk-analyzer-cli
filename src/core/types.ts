@@ -64,14 +64,25 @@ export interface AnalysisResult {
 	/** False when some code could not be read, or a rule failed. */
 	complete: boolean
 	warnings: AnalysisWarning[]
+	/** Findings hidden by comments. */
 	suppressed: number
+	/** Analyzed files whose findings are hidden by `exclude`. */
+	excludedFiles: number
+	/** Rules that were switched off. */
+	disabledRules: string[]
 	summary: SummaryCounts
 	findings: Finding[]
 	rulesTriggered: TriggeredRuleSummary[]
 }
 
 export interface AnalysisWarning {
-	kind: "unresolved-import" | "parse-error" | "read-error" | "rule-error" | "nested-project"
+	kind:
+		| "unresolved-import"
+		| "parse-error"
+		| "read-error"
+		| "rule-error"
+		| "nested-project"
+		| "unknown-rule"
 	file: string
 	/** Set for `rule-error`. */
 	ruleId?: string
@@ -89,7 +100,10 @@ export interface AnalyzeOptions {
 	minSeverity: Severity
 	failOn: Severity
 	cwd?: string
+	/** Patterns for paths relative to the project root. */
 	exclude?: string[]
+	/** Patterns for paths relative to another folder. */
+	excludeFrom?: { folder: string; patterns: string[] }
 	includeDependencies?: boolean
 	rules?: Map<string, RuleOverride>
 	/** Shown in the reports. */
@@ -164,6 +178,8 @@ export interface ContractMetadata {
 export interface DisableComment {
 	/** The line it covers. */
 	line: number
+	/** The line it is on. */
+	ownLine: number
 	/** Empty means every rule. */
 	ruleIds: string[]
 }
@@ -172,6 +188,8 @@ export interface ParsedSource {
 	filePath: string
 	relativePath: string
 	content: string
+	/** The offset where each line of `content` starts. */
+	lineStarts: number[]
 	ast: SourceUnit
 	imports: ResolvedImport[]
 	contracts: ContractMetadata[]
@@ -179,6 +197,8 @@ export interface ParsedSource {
 	/** Libraries named in `using L for T` outside a contract. */
 	usedLibraries: string[]
 	disableComments: DisableComment[]
+	/** Matches an `exclude` pattern. */
+	isExcluded: boolean
 	/** False for dependencies and excluded files: they are read but not reported. */
 	isReported: boolean
 }
@@ -196,10 +216,14 @@ export interface ImportScope {
 	remappings: Remapping[]
 	/** Absolute paths. */
 	libraryDirs: string[]
+	/** Folders with tests, scripts and build output, relative to `root`. */
+	skippedDirs?: string[]
 }
 
 export interface PreparedProject {
 	projectRoot: string
+	/** `projectRoot` without links. */
+	realRoot: string
 	targetPath: string
 	projectType: ResolvedProjectType
 	entryFiles: string[]
@@ -208,8 +232,11 @@ export interface PreparedProject {
 	libraryDirs: string[]
 	/** Project-relative folders that hold other people's code. */
 	dependencyDirs: string[]
-	/** Where a search for node_modules stops. */
+	/** The folder with `.git`. Without one, the highest folder that a search looks in. */
 	repositoryRoot: string
+	hasRepository: boolean
+	/** Folders directly under the root that are not searched. */
+	skippedDirs: string[]
 	/** Problems found while preparing the project and resolving its imports. */
 	warnings: AnalysisWarning[]
 	/** Import settings by folder. Undefined means that the folder has none. */

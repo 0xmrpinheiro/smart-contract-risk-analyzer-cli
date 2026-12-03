@@ -1,9 +1,10 @@
 import { promises as fs, type Dirent } from "node:fs"
+import os from "node:os"
 import path from "node:path"
 
 import { parse as parseToml } from "smol-toml"
 
-import { AnalysisFailure, errorCode, isMissing } from "./errors"
+import { AnalysisFailure, debugError, errorCode, isMissing } from "./errors"
 import type {
 	AnalysisWarning,
 	ImportScope,
@@ -12,11 +13,13 @@ import type {
 	Remapping,
 	ResolvedProjectType,
 } from "./types"
-import { compareText, displayPath, isInside, isSolidityFile, toPosixPath } from "./utils"
+import { compareText, displayPath, foldCase, isInside, isSolidityFile, toPosixPath } from "./utils"
 
 const FOUNDRY_CONFIG_FILE = "foundry.toml"
 
-const HARDHAT_CONFIG_FILES = [
+const REMAPPINGS_FILE = "remappings.txt"
+
+export const HARDHAT_CONFIG_FILES = [
 	"hardhat.config.ts",
 	"hardhat.config.js",
 	"hardhat.config.cjs",
@@ -27,10 +30,72 @@ const HARDHAT_CONFIG_FILES = [
 const ALWAYS_IGNORED = [".git", "node_modules"]
 
 /** Ignored only directly under a project root, next to the dependency folders. */
-const ROOT_IGNORE_DIRS: Record<ResolvedProjectType, string[]> = {
-	foundry: ["artifacts", "broadcast", "cache", "out", "script", "test"],
+const ROOT_IGNORE_DIRS: Record<Exclude<ResolvedProjectType, "foundry">, string[]> = {
 	hardhat: ["artifacts", "cache", "coverage", "dist", "test"],
 	plain: ["artifacts", "cache", "coverage", "dist", "out"],
+}
+
+/** The same for Foundry: the settings that name a folder, and their defaults. */
+const FOUNDRY_IGNORE_DIRS = {
+	broadcast: "broadcast",
+	cache_path: "cache",
+	out: "out",
+	script: "script",
+	test: "test",
+}
+
+/** What the settings files of a project or library say. Paths are relative to its folder. */
+interface SoliditySettings {
+	remappings: Remapping[]
+	libraryDirs: string[]
+	skippedDirs: string[]
+}
+
+type OnError = (filePath: string, error: unknown) => void
+
+/** A target that is missing, not Solidity or not readable stops the command. */
+export async function checkTarget(targetPath: string, cwd: string): Promise<{ isFile: boolean }> {
+	const shown = displayPath(cwd, targetPath)
+
+	try {
+		const stats = await fs.stat(targetPath)
+		if (!stats.isDirectory() && !stats.isFile()) {
+			throw new AnalysisFailure("usage", `Target is not a file or folder: ${shown}`)
+		}
+		if (stats.isFile() && !isSolidityFile(targetPath)) {
+			throw new AnalysisFailure("usage", `Target file must be a Solidity file: ${shown}`)
+		}
+		if (stats.isDirectory()) {
+			await fs.access(targetPath, fs.constants.R_OK | fs.constants.X_OK)
+		}
+		return { isFile: stats.isFile() }
+	} catch (error) {
+		if (error instanceof AnalysisFailure) {
+			throw error
+		}
+		throw isMissing(error)
+			? new AnalysisFailure("usage", `Target does not exist: ${shown}`)
+			: new AnalysisFailure("io", `Unable to read target ${shown}: ${errorCode(error)}`)
+	}
+}
+
+/** The project that a file or folder belongs to. */
+export async function locateProject(
+	targetPath: string,
+	isFile: boolean,
+	wanted: ProjectType,
+): Promise<
+	Pick<PreparedProject, "projectRoot" | "projectType" | "repositoryRoot" | "hasRepository">
+> {
+	const folder = isFile ? path.dirname(targetPath) : targetPath
+	const repository = await findRepository(folder)
+	const detected = await detectProject(folder, repository.repositoryRoot, wanted)
+
+	return {
+		...repository,
+		projectRoot: detected?.projectRoot ?? folder,
+		projectType: wanted === "auto" ? (detected?.projectType ?? "plain") : wanted,
+	}
 }
 
 export async function prepareProject(
@@ -39,54 +104,56 @@ export async function prepareProject(
 	cwd = process.cwd(),
 ): Promise<PreparedProject> {
 	const resolvedTarget = path.resolve(targetPath)
-	const shownTarget = displayPath(cwd, resolvedTarget)
-	const targetStats = await fs.stat(resolvedTarget).catch((error) => {
-		throw isMissing(error)
-			? new AnalysisFailure("usage", `Target does not exist: ${shownTarget}`)
-			: new AnalysisFailure("io", `Unable to read target ${shownTarget}: ${errorCode(error)}`)
-	})
-
-	if (targetStats.isFile() && !isSolidityFile(resolvedTarget)) {
-		throw new AnalysisFailure("usage", `Target file must be a Solidity file: ${shownTarget}`)
-	}
-
-	const detectionBase = targetStats.isDirectory() ? resolvedTarget : path.dirname(resolvedTarget)
-	const repositoryRoot = await findRepositoryRoot(detectionBase)
-	const detected = await detectProject(detectionBase, repositoryRoot, explicitProjectType)
-	const projectType =
-		explicitProjectType === "auto" ? (detected?.projectType ?? "plain") : explicitProjectType
-	const projectRoot = detected?.projectRoot ?? detectionBase
+	const { isFile } = await checkTarget(resolvedTarget, cwd)
+	const location = await locateProject(resolvedTarget, isFile, explicitProjectType)
+	const { projectRoot, projectType } = location
 	const warnings: AnalysisWarning[] = []
-	const { remappings, libraryDirs } = await loadSolidityConfig(
+	const { remappings, libraryDirs, skippedDirs } = await loadSoliditySettings(
 		projectRoot,
-		projectType === "foundry",
+		projectType,
 		(filePath, error) => warnings.push(readWarning(projectRoot, filePath, error)),
 	)
 	const project: PreparedProject = {
-		projectRoot,
+		...location,
+		realRoot: await realPath(projectRoot),
 		targetPath: resolvedTarget,
-		projectType,
 		entryFiles: [resolvedTarget],
 		remappings,
 		libraryDirs: libraryDirs.map((folder) => path.resolve(projectRoot, folder)),
 		dependencyDirs: ["node_modules", "dependencies", ...libraryDirs],
-		repositoryRoot,
+		skippedDirs,
 		warnings,
 		scopes: new Map(),
 	}
 
-	if (targetStats.isDirectory()) {
+	if (!isFile) {
 		project.entryFiles = await discoverEntryFiles(project)
 	}
 
 	if (project.entryFiles.length === 0) {
-		const [problem] = warnings.filter((warning) => warning.kind === "read-error")
-		throw problem
-			? new AnalysisFailure("io", `${problem.detail} (${problem.file})`)
-			: new AnalysisFailure("usage", `No Solidity files found under target: ${shownTarget}`)
+		throw noFilesFailure(project, displayPath(cwd, resolvedTarget))
 	}
 
 	return project
+}
+
+function noFilesFailure(project: PreparedProject, shownTarget: string): AnalysisFailure {
+	const { projectRoot, targetPath, projectType, dependencyDirs, skippedDirs, warnings } = project
+	const problem = warnings.find((warning) => warning.kind === "read-error")
+
+	if (problem) {
+		const message =
+			problem.file === displayPath(projectRoot, targetPath)
+				? problem.detail.replace("Unable to read", `Unable to read target ${shownTarget}`)
+				: `${problem.detail} (${problem.file})`
+		return new AnalysisFailure("io", message)
+	}
+
+	const skipped = [...new Set([...skippedDirs, ...dependencyDirs])].sort(compareText).join(", ")
+	return new AnalysisFailure(
+		"usage",
+		`No Solidity files found under target: ${shownTarget} (skipped in a ${projectType} project: ${skipped}; to analyze a skipped folder, make it the target)`,
+	)
 }
 
 function readWarning(projectRoot: string, filePath: string, error: unknown): AnalysisWarning {
@@ -94,15 +161,27 @@ function readWarning(projectRoot: string, filePath: string, error: unknown): Ana
 	return { kind: "read-error", file, detail: `Unable to read: ${errorCode(error)}` }
 }
 
-/** The nearest folder with `.git`. Without one, the whole disk counts as the repository. */
-export async function findRepositoryRoot(startDirectory: string): Promise<string> {
-	for (const directory of ancestorsOf(startDirectory)) {
+/**
+ * The nearest folder with `.git`. Without one, searches stop below the home folder, the
+ * temporary folder and the top of the disk, where files belong to other work or other people.
+ */
+async function findRepository(
+	startDirectory: string,
+): Promise<{ repositoryRoot: string; hasRepository: boolean }> {
+	const directories = ancestorsOf(startDirectory)
+
+	for (const directory of directories) {
 		if (await exists(path.join(directory, ".git"))) {
-			return directory
+			return { repositoryRoot: directory, hasRepository: true }
 		}
 	}
 
-	return path.parse(startDirectory).root
+	const shared = [os.homedir(), os.tmpdir(), path.parse(startDirectory).root]
+	shared.push(...(await Promise.all(shared.map(realPath))))
+	const end = directories.findIndex((directory) =>
+		shared.some((folder) => path.relative(folder, directory) === ""),
+	)
+	return { repositoryRoot: directories[Math.max(end - 1, 0)], hasRepository: false }
 }
 
 /** The folder itself and the folders above it, up to `last`. */
@@ -123,10 +202,20 @@ async function detectProject(
 	repositoryRoot: string,
 	wanted: ProjectType,
 ): Promise<{ projectRoot: string; projectType: ResolvedProjectType } | undefined> {
-	for (const directory of ancestorsOf(startDirectory, repositoryRoot)) {
+	const directories = ancestorsOf(startDirectory, repositoryRoot)
+
+	for (const directory of directories) {
 		for (const projectType of await projectTypesOf(directory)) {
 			if (wanted === "auto" || wanted === projectType) {
 				return { projectRoot: directory, projectType }
+			}
+		}
+	}
+
+	if (wanted === "auto" || wanted === "foundry") {
+		for (const directory of directories) {
+			if (await exists(path.join(directory, REMAPPINGS_FILE))) {
+				return { projectRoot: directory, projectType: "foundry" }
 			}
 		}
 	}
@@ -153,8 +242,7 @@ async function projectTypesOf(directory: string): Promise<Array<"foundry" | "har
 
 interface Walk {
 	project: PreparedProject
-	realRoot: string
-	/** Real paths of folders to skip. */
+	/** Real paths of folders to skip, with `foldCase`. */
 	ignored: Set<string>
 	/** Real paths, so that a link cannot lead to the same code twice or into a loop. */
 	seen: Set<string>
@@ -164,21 +252,19 @@ interface Walk {
 }
 
 async function discoverEntryFiles(project: PreparedProject): Promise<string[]> {
-	const { projectRoot, projectType, targetPath, dependencyDirs } = project
+	const { projectRoot, realRoot, targetPath, dependencyDirs, skippedDirs } = project
 	const realTarget = await realPath(targetPath)
 	const walk: Walk = {
 		project,
-		realRoot: await realPath(projectRoot),
 		ignored: new Set(),
 		seen: new Set(),
 		links: [],
 		found: [],
 	}
-	ignoreFolders(walk, walk.realRoot, [...ROOT_IGNORE_DIRS[projectType], ...dependencyDirs])
+	ignoreFolders(walk, realRoot, [...skippedDirs, ...dependencyDirs])
 	await walkDirectory(walk, targetPath, realTarget)
 
-	const hasRepository = project.repositoryRoot !== path.parse(projectRoot).root
-	const boundary = hasRepository ? await realPath(project.repositoryRoot) : walk.realRoot
+	const boundary = project.hasRepository ? await realPath(project.repositoryRoot) : realRoot
 	for (const link of walk.links) {
 		await followLink(walk, link, [boundary, realTarget])
 	}
@@ -191,7 +277,7 @@ async function discoverEntryFiles(project: PreparedProject): Promise<string[]> {
 /** Skips these folders under a project root, whichever path leads to them. */
 function ignoreFolders(walk: Walk, realRoot: string, names: string[]): void {
 	for (const name of names) {
-		walk.ignored.add(path.resolve(realRoot, name))
+		walk.ignored.add(foldCase(path.resolve(realRoot, name)))
 	}
 }
 
@@ -211,7 +297,7 @@ async function walkDirectory(walk: Walk, directory: string, realDirectory: strin
 		return
 	}
 
-	if (directory !== project.projectRoot && realDirectory !== walk.realRoot) {
+	if (directory !== project.projectRoot && realDirectory !== project.realRoot) {
 		await noteNestedProject(walk, directory, realDirectory)
 	}
 
@@ -219,7 +305,7 @@ async function walkDirectory(walk: Walk, directory: string, realDirectory: strin
 		const absolutePath = path.join(directory, entry.name)
 		const real = path.join(realDirectory, entry.name)
 
-		if (ALWAYS_IGNORED.includes(entry.name) || walk.ignored.has(real)) {
+		if (ALWAYS_IGNORED.includes(foldCase(entry.name)) || walk.ignored.has(foldCase(real))) {
 			continue
 		}
 
@@ -249,14 +335,20 @@ async function noteNestedProject(walk: Walk, directory: string, real: string): P
 
 	const { project } = walk
 	const scope = projectType === "foundry" ? await loadScope(project, directory, false) : undefined
+	const skippedDirs =
+		projectType === "foundry" ? (scope?.skippedDirs ?? []) : ROOT_IGNORE_DIRS[projectType]
 	const dependencyDirs = [
 		"dependencies",
 		...(scope?.libraryDirs ?? []).map((folder) => path.relative(directory, folder)),
 	]
-	ignoreFolders(walk, real, [...ROOT_IGNORE_DIRS[projectType], ...dependencyDirs])
+	ignoreFolders(walk, real, [...skippedDirs, ...dependencyDirs])
 
-	const relative = path.relative(project.projectRoot, directory)
-	project.dependencyDirs.push(...dependencyDirs.map((folder) => path.join(relative, folder)))
+	for (const relative of [
+		path.relative(project.projectRoot, directory),
+		path.relative(project.realRoot, real),
+	]) {
+		project.dependencyDirs.push(...dependencyDirs.map((folder) => path.join(relative, folder)))
+	}
 	project.warnings.push({
 		kind: "nested-project",
 		file: displayPath(project.projectRoot, directory),
@@ -265,7 +357,7 @@ async function noteNestedProject(walk: Walk, directory: string, real: string): P
 }
 
 async function followLink(walk: Walk, link: string, boundaries: string[]): Promise<void> {
-	const { project, realRoot } = walk
+	const { project } = walk
 	let real: string
 	let isDirectory: boolean
 	let isFile: boolean
@@ -291,12 +383,13 @@ async function followLink(walk: Walk, link: string, boundaries: string[]): Promi
 		project.warnings.push({
 			kind: "read-error",
 			file: displayPath(project.projectRoot, link),
-			detail: "This link leads outside the repository and was not followed.",
+			detail:
+				"This link leads outside the repository. Files behind it are only read when they are imported, as dependencies.",
 		})
 		return
 	}
 
-	if (inDependencyFolder(project, path.relative(realRoot, real))) {
+	if (inDependencyFolder(project, path.relative(project.realRoot, real))) {
 		return
 	}
 
@@ -393,7 +486,7 @@ async function loadScope(
 	if (!project.scopes.has(directory)) {
 		const isScope =
 			isLibrary ||
-			(await exists(path.join(directory, "remappings.txt"))) ||
+			(await exists(path.join(directory, REMAPPINGS_FILE))) ||
 			(await projectTypesOf(directory)).length > 0
 		project.scopes.set(directory, isScope ? await readScope(project, directory) : undefined)
 	}
@@ -402,15 +495,15 @@ async function loadScope(
 }
 
 async function readScope(project: PreparedProject, root: string): Promise<ImportScope> {
-	const onError = (filePath: string, error: unknown): void => {
+	const onError: OnError = (filePath, error) => {
 		project.warnings.push(readWarning(project.projectRoot, filePath, error))
 	}
 
 	try {
-		const { remappings, libraryDirs } = await loadSolidityConfig(root, true, onError)
+		const { libraryDirs, ...settings } = await loadSoliditySettings(root, "foundry", onError)
 		return {
 			root,
-			remappings,
+			...settings,
 			libraryDirs: libraryDirs.map((folder) => path.resolve(root, folder)),
 		}
 	} catch (error) {
@@ -492,13 +585,12 @@ function addSolidityCandidates(candidates: Set<string>, candidatePath: string): 
 	)
 }
 
-async function loadSolidityConfig(
+async function loadSoliditySettings(
 	root: string,
-	isFoundry: boolean,
-	onError: (filePath: string, error: unknown) => void,
-): Promise<{ remappings: Remapping[]; libraryDirs: string[] }> {
+	projectType: ResolvedProjectType,
+	onError: OnError,
+): Promise<SoliditySettings> {
 	const remappings = new Map<string, Remapping>()
-	const libraryDirs = new Set(isFoundry ? ["lib"] : [])
 	const add = (entry: string): void => {
 		// `context:prefix=target`, where the context is optional.
 		const [, context, prefix, target] = entry.match(/^(?:([^:=]*):)?([^=]+)=(.+)$/u) ?? []
@@ -512,7 +604,7 @@ async function loadSolidityConfig(
 			})
 		}
 	}
-	const remappingsFile = await readOptional(path.join(root, "remappings.txt"), onError)
+	const remappingsFile = await readOptional(path.join(root, REMAPPINGS_FILE), onError)
 
 	for (const line of remappingsFile?.split(/\r?\n/u) ?? []) {
 		if (!line.trim().startsWith("#")) {
@@ -520,28 +612,40 @@ async function loadSolidityConfig(
 		}
 	}
 
-	const foundryToml = isFoundry
-		? await readOptional(path.join(root, FOUNDRY_CONFIG_FILE), onError)
-		: undefined
+	let libraryDirs: string[] = []
+	let skippedDirs: string[]
 
-	if (foundryToml) {
-		const profile = readFoundryProfile(foundryToml)
+	if (projectType === "foundry") {
+		const foundryToml = await readOptional(path.join(root, FOUNDRY_CONFIG_FILE), onError)
+		const profile = readFoundryProfile(foundryToml ?? "")
 		profile.remappings.forEach(add)
-		for (const directory of profile.libs) {
-			libraryDirs.add(directory)
-		}
+		// The project's own code is never skipped, whatever the other settings say.
+		const holdsSource = (folder: string): boolean =>
+			isInside(path.resolve(root, folder), path.resolve(root, profile.src))
+		const dropSource = (folders: string[]): string[] =>
+			[...new Set(folders)].filter((folder) => !holdsSource(folder))
+		libraryDirs = dropSource(["lib", ...profile.libs])
+		skippedDirs = dropSource(["artifacts", ...profile.skipped])
+	} else {
+		skippedDirs = ROOT_IGNORE_DIRS[projectType]
 	}
 
-	return { remappings: [...remappings.values()], libraryDirs: [...libraryDirs] }
+	return { remappings: [...remappings.values()], libraryDirs, skippedDirs }
 }
 
-function readFoundryProfile(source: string): { remappings: string[]; libs: string[] } {
+function readFoundryProfile(source: string): {
+	remappings: string[]
+	libs: string[]
+	src: string
+	skipped: string[]
+} {
 	let parsed: Record<string, unknown>
 
 	try {
 		parsed = parseToml(source)
 	} catch (error) {
-		const reason = error instanceof Error ? error.message.split("\n")[0] : "unknown error"
+		debugError(error)
+		const reason = errorCode(error).split("\n")[0]
 		throw new AnalysisFailure("config", `Unable to read foundry.toml: ${reason}`)
 	}
 
@@ -549,45 +653,64 @@ function readFoundryProfile(source: string): { remappings: string[]; libs: strin
 	const profile = { ...profiles.default, ...profiles[process.env.FOUNDRY_PROFILE || "default"] }
 	const strings = (value: unknown): string[] =>
 		[value].flat().filter((item): item is string => typeof item === "string")
+	const folder = (key: string, standard: string): string =>
+		typeof profile[key] === "string" && profile[key] !== "" ? profile[key] : standard
 
 	return {
 		remappings: strings(profile.remappings ?? parsed.remappings),
 		libs: strings(profile.libs),
+		src: folder("src", "src"),
+		skipped: Object.entries(FOUNDRY_IGNORE_DIRS).map(([key, name]) => folder(key, name)),
 	}
 }
 
 /** Code the project only uses: installed packages, libraries, files outside the root. */
-export function isDependency(project: PreparedProject, filePath: string): boolean {
+export async function isDependency(project: PreparedProject, filePath: string): Promise<boolean> {
+	const inside = (root: string, file: string): boolean =>
+		isInside(root, file) && !inDependencyFolder(project, path.relative(root, file))
+
+	// A link inside the project does not make the code behind it the project's own.
 	return (
-		!isInside(project.projectRoot, filePath) ||
-		inDependencyFolder(project, path.relative(project.projectRoot, filePath))
+		!inside(project.projectRoot, filePath) || !inside(project.realRoot, await realPath(filePath))
 	)
 }
 
 function inDependencyFolder(project: PreparedProject, relative: string): boolean {
-	const posix = toPosixPath(relative)
+	const posix = foldCase(toPosixPath(relative))
 
 	return (
 		posix.split("/").includes("node_modules") ||
 		project.dependencyDirs.some((directory) => {
-			const folder = path.posix.normalize(directory.replaceAll("\\", "/")).replace(/\/$/, "")
+			const normalized = path.posix.normalize(directory.replaceAll("\\", "/"))
+			const folder = foldCase(normalized.replace(/\/$/, ""))
 			return `${posix}/`.startsWith(`${folder}/`)
 		})
 	)
 }
 
-async function readOptional(
-	filePath: string,
-	onError: (filePath: string, error: unknown) => void,
-): Promise<string | undefined> {
+async function readOptional(filePath: string, onError: OnError): Promise<string | undefined> {
 	try {
-		return await fs.readFile(filePath, "utf8")
+		return await readText(filePath)
 	} catch (error) {
 		if (!isMissing(error)) {
 			onError(filePath, error)
 		}
 		return undefined
 	}
+}
+
+/** Reads a settings file. Opening a pipe or a device could wait for ever. */
+export async function readText(filePath: string): Promise<string> {
+	if (!(await fs.stat(filePath)).isFile()) {
+		throw new AnalysisFailure("io", "it is not a normal file")
+	}
+
+	const bytes = await fs.readFile(filePath)
+	if (["fffe", "feff"].includes(bytes.subarray(0, 2).toString("hex")) || bytes.includes(0)) {
+		throw new AnalysisFailure("config", "the file is UTF-16 or binary. Save it as UTF-8")
+	}
+
+	return bytes.toString("utf8").replace(/^\uFEFF/u, "")
 }
 
 /** The path without links, or the path itself if it cannot be read. */

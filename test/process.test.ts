@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import { promises as fs, existsSync } from "node:fs"
+import os from "node:os"
 import path from "node:path"
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
@@ -14,10 +15,13 @@ interface Output {
 	stderr: string
 }
 
-/** Runs the real command. `stdout` is a file to write to, or "closed". */
-async function runProcess(args: string[], stdout: string): Promise<Output> {
+/** Runs the real command. `stdout` is a file to write to, or "closed". `setup` is code to run first. */
+async function runProcess(args: string[], stdout: string, setup = ""): Promise<Output> {
 	const file = stdout === "closed" ? undefined : await fs.open(stdout, "w")
-	const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts", ...args], {
+	const preload = `data:text/javascript,${encodeURIComponent(setup)}`
+	// Node itself may print warnings about tsx.
+	const flags = ["--no-warnings", "--import", "tsx", "--import", preload]
+	const child = spawn(process.execPath, [...flags, "src/index.ts", ...args], {
 		stdio: ["ignore", file?.fd ?? "pipe", "pipe"],
 	})
 	let stderr = ""
@@ -59,6 +63,59 @@ describe("output that cannot be written", () => {
 	})
 })
 
+describe("output that fails before the run ends", () => {
+	/** Reports an output error when the command looks for the target. */
+	const failEarly = (stream: string): string => `
+		import fs from "node:fs"
+		const { access } = fs.promises
+		fs.promises.access = async (...args) => {
+			const error = Object.assign(new Error("failed"), { code: "EIO" })
+			process.${stream}.emit("error", error)
+			return access(...args)
+		}`
+	const args = ["analyze", fixturePath("plain-project")]
+
+	test("still gives exit code 2 for stdout", async () => {
+		const result = await runProcess(args, os.devNull, failEarly("stdout"))
+		expect(result).toEqual({ code: 2, stderr: "Unable to write to stdout: EIO\n" })
+	})
+
+	test("changes nothing for stderr", async () => {
+		const result = await runProcess(args, os.devNull, failEarly("stderr"))
+		expect(result).toEqual({ code: 1, stderr: "" })
+	})
+})
+
+describe("SCRA_DEBUG", () => {
+	const printed = async (files: Record<string, string>, args: string[]): Promise<string> => {
+		let text = ""
+		const write = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+			text += chunk
+			return true
+		})
+		await run(files, args)
+		write.mockRestore()
+		return text
+	}
+	const cases: [string, Record<string, string>, string[]][] = [
+		["a config file", { "a.sol": BAD, "scra.config.json/x": "" }, []],
+		["a source file", { "a.sol": BAD, "b.sol": 'contract B { string s = "x' }, []],
+		["a report", { "a.sol": BAD }, [".", "--json", "a.sol/r.json"]],
+		["an option", { "a.sol": BAD }, [".", "--disable", "x"]],
+	]
+
+	afterEach(() => {
+		vi.unstubAllEnvs()
+	})
+
+	test.each(cases)("shows the full error for %s", async (_name, files, args) => {
+		vi.stubEnv("SCRA_DEBUG", "")
+		expect(await printed(files, args)).toBe("")
+		vi.stubEnv("SCRA_DEBUG", "1")
+		expect(await printed(files, args)).toMatch(/\n\s+at /u)
+	})
+})
+
 describe("general flags", () => {
 	test("--help and --version give exit code 0", async () => {
 		const help = await runPlain(["--help"])
@@ -95,6 +152,10 @@ describe("general flags", () => {
 		}
 
 		expect(await run(new Error("boom"))).toEqual({ code: 2, stderr: "Unexpected error: boom\n" })
+		expect(await run(new Error("\u001B[2J\u202E"))).toEqual({
+			code: 2,
+			stderr: "Unexpected error: \\u{1b}[2J\\u{202e}\n",
+		})
 		const fileError = Object.assign(new Error("EIO: i/o error, open '/home/me/a.sol'"), {
 			code: "EIO",
 			syscall: "open",
@@ -146,6 +207,134 @@ describe("report paths", () => {
 			expect(await fs.readFile(path.join(root, "a.sol"), "utf8")).toBe(BAD)
 			expect(await fs.readFile(path.join(root, "src", "B.SOL"), "utf8")).toBe(BAD)
 			expect(existsSync(path.join(root, "r.txt"))).toBe(false)
+		})
+	})
+
+	test.each([
+		["scra.config.json", "{}"],
+		["package.json", "{}"],
+		["Package.JSON", "{}"],
+		["foundry.toml", ""],
+		["remappings.txt", ""],
+		["hardhat.config.ts", ""],
+	])("%s is never written", async (name, content) => {
+		for (const flag of ["--json", "--html"]) {
+			const missing = await run({ "a.sol": BAD }, [".", "--no-config", flag, name])
+			expect(missing).toMatchObject({
+				code: 2,
+				stderr: `${flag} must not write to a project file: ${name}\n`,
+			})
+		}
+		await withTempProject({ ".git/HEAD": "", "a.sol": BAD, [name]: content }, async (root) => {
+			expect((await runIn(root, [".", "--no-config", "--json", name])).code).toBe(2)
+			expect(await fs.readFile(path.join(root, name), "utf8")).toBe(content)
+		})
+	})
+
+	test("another file is not replaced, an earlier report is", async () => {
+		const files = {
+			".git/HEAD": "",
+			"a.sol": BAD,
+			"data.json": '{ "name": "x" }',
+			"empty.json": "",
+		}
+		await withTempProject(files, async (root) => {
+			expect(await runIn(root, [".", "--json", "data.json"])).toMatchObject({
+				code: 2,
+				stdout: "",
+				stderr: "--json must not replace a file that is not a scra report: data.json\n",
+			})
+			expect(await fs.readFile(path.join(root, "data.json"), "utf8")).toBe('{ "name": "x" }')
+
+			const old = `{\n  "tool": "smart-contract-risk-analyzer",\n  "version": "0.1.0",\n  "score": 1\n}`
+			await fs.writeFile(path.join(root, "old.json"), old)
+			for (const args of [
+				["--json", "empty.json", "--html", "r.html"],
+				["--json", "empty.json", "--html", "r.html"],
+				["--json", "old.json"],
+				["--json", "r.html", "--html", "old.json"],
+			]) {
+				expect((await runIn(root, [".", ...args])).code, args.join(" ")).toBe(1)
+			}
+		})
+	})
+
+	test("a hard link to source code is refused", async () => {
+		await withTempProject({ ".git/HEAD": "", "a.sol": BAD }, async (root) => {
+			await fs.link(path.join(root, "a.sol"), path.join(root, "r.json"))
+			expect((await runIn(root, [".", "--json", "r.json"])).code).toBe(2)
+			expect(await fs.readFile(path.join(root, "a.sol"), "utf8")).toBe(BAD)
+		})
+	})
+
+	test("two hard links to one file are refused", async () => {
+		await withTempProject({ ".git/HEAD": "", "a.sol": BAD, "r.json": "" }, async (root) => {
+			await fs.link(path.join(root, "r.json"), path.join(root, "r.html"))
+			const result = await runIn(root, [".", "--json", "r.json", "--html", "r.html"])
+			expect(result).toMatchObject({ code: 2, stdout: "" })
+			expect(await fs.readFile(path.join(root, "r.json"), "utf8")).toBe("")
+		})
+	})
+
+	test("new files that a linked folder makes the same are refused", async () => {
+		await withTempProject({ ".git/HEAD": "", "a.sol": BAD, "out/x": "" }, async (root) => {
+			await fs.symlink(path.join(root, "out"), path.join(root, "link"), "junction")
+			for (const [json, html] of [
+				["out/r", "link/r"],
+				["link/new/r", "out/new/r"],
+			]) {
+				const result = await runIn(root, [".", "--json", json, "--html", html])
+				expect(result).toMatchObject({ code: 2, stdout: "" })
+				expect(result.stderr).toContain("must write to different files")
+			}
+			expect(await fs.readdir(path.join(root, "out"))).toEqual(["x"])
+		})
+	})
+
+	test.skipIf(process.platform === "win32")("links to new files are followed", async () => {
+		await withTempProject({ ".git/HEAD": "", "a.sol": BAD, "out/x": "" }, async (root) => {
+			await fs.symlink("out/r.json", path.join(root, "one.json"))
+			await fs.symlink("one.json", path.join(root, "two.json"))
+			await fs.symlink("new.sol", path.join(root, "source.json"))
+			await fs.symlink("loop.json", path.join(root, "loop.json"))
+			for (const args of [
+				["--json", "one.json", "--html", "two.json"],
+				["--json", "out/r.json", "--html", "two.json"],
+				["--json", "source.json"],
+				["--json", "loop.json"],
+			]) {
+				expect((await runIn(root, [".", ...args])).code, args.join(" ")).toBe(2)
+			}
+			expect(existsSync(path.join(root, "new.sol"))).toBe(false)
+		})
+	})
+
+	test.runIf(["win32", "darwin"].includes(process.platform))(
+		"names that differ only in letter case are the same",
+		async () => {
+			await withTempProject({ ".git/HEAD": "", "a.sol": BAD }, async (root) => {
+				const result = await runIn(root, [".", "--json", "new/r.json", "--html", "New/R.JSON"])
+				expect(result).toMatchObject({ code: 2, stdout: "" })
+				expect(existsSync(path.join(root, "new"))).toBe(false)
+			})
+		},
+	)
+
+	test("a second report never replaces the first, even when the names look different", async () => {
+		await withTempProject({ ".git/HEAD": "", "a.sol": BAD }, async (root) => {
+			const { writeFile } = fs
+			const one = path.join(root, "r.json")
+			vi.spyOn(fs, "writeFile").mockImplementation(async (file, ...rest) => {
+				await writeFile(file, ...rest)
+				if (file === one) {
+					await fs.link(one, path.join(root, "r.html"))
+				}
+			})
+			const result = await runIn(root, [".", "--json", "r.json", "--html", "r.html"])
+			vi.restoreAllMocks()
+			expect(result.code).toBe(2)
+			expect(result.stderr).toContain("must write to different files")
+			expect(JSON.parse(await fs.readFile(one, "utf8")).tool).toBeDefined()
 		})
 	})
 
@@ -257,7 +446,7 @@ describe("config file", () => {
 		const result = await run({ "a.sol": BAD, "scra.config.json/x": "" }, [])
 		expect(result).toMatchObject({
 			code: 2,
-			stderr: "Unable to read config file scra.config.json\n",
+			stderr: "Unable to read config file scra.config.json: it is not a normal file\n",
 		})
 	})
 

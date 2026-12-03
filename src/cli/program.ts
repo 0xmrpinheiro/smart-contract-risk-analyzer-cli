@@ -1,4 +1,3 @@
-import { promises as fs } from "node:fs"
 import path from "node:path"
 
 import { Command, CommanderError, Option } from "commander"
@@ -7,6 +6,7 @@ import { analyzeTarget } from "../core/analyzer"
 import {
 	CONFIG_FILE,
 	EMPTY_CONFIG,
+	assertPatterns,
 	assertRuleIds,
 	findConfigFile,
 	loadConfig,
@@ -17,14 +17,15 @@ import {
 	SEVERITY_LEVELS,
 	TOOL_VERSION,
 } from "../core/constants"
-import { AnalysisFailure, errorCode } from "../core/errors"
-import { realPath } from "../core/project"
+import { AnalysisFailure, debugError, errorCode } from "../core/errors"
+import { checkTarget } from "../core/project"
 import type { ProjectType, Severity } from "../core/types"
-import { describeWarning, escapeControls, isNotice, isSolidityFile } from "../core/utils"
+import { describeWarning, escapeControls, isNotice } from "../core/utils"
 import { renderHtmlReport } from "../reporters/html"
 import { renderJsonReport } from "../reporters/json"
 import { renderRulesList, renderTextReport } from "../reporters/text"
 import { builtInRules } from "../rules"
+import { assertReportPaths, writeReport } from "./reports"
 
 export interface CliIo {
 	cwd: () => string
@@ -139,6 +140,7 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 		return exitCode
 	} catch (error) {
 		if (error instanceof AnalysisFailure) {
+			debugError(error)
 			io.stderr(`${escapeControls(error.message)}\n`)
 			return error.exitCode
 		}
@@ -148,9 +150,7 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 		}
 
 		io.stderr(`Unexpected error: ${escapeControls(describeError(error))}\n`)
-		if (process.env.SCRA_DEBUG && error instanceof Error) {
-			io.stderr(`${error.stack}\n`)
-		}
+		debugError(error)
 		return 2
 	}
 }
@@ -194,13 +194,23 @@ async function handleAnalyze(
 	options: AnalyzeCliOptions,
 	io: CliIo,
 ): Promise<number> {
-	const targetPath = path.resolve(io.cwd(), target)
-	await assertReportPaths(options, io.cwd())
-	const configPath = await findConfig(targetPath, options, io)
+	assertNotEmpty([
+		["The target", target],
+		["--config", options.config],
+		["--json", options.json],
+		["--html", options.html],
+	])
+	const cwd = io.cwd()
+	const targetPath = path.resolve(cwd, target)
+	const reports = await assertReportPaths(options, cwd)
+	const { isFile } = await checkTarget(targetPath, cwd)
+	const configPath = await findConfig(targetPath, isFile, options, cwd)
 	const config = configPath ? await loadConfig(configPath, RULE_IDS) : EMPTY_CONFIG
 	const rules = new Map(config.rules)
 	const disabled = options.disable ?? []
+	const exclude = options.exclude ?? []
 	assertRuleIds(disabled, RULE_IDS, "--disable")
+	assertPatterns(exclude, "--exclude")
 
 	for (const id of disabled) {
 		rules.set(id, { off: true })
@@ -212,8 +222,11 @@ async function handleAnalyze(
 			projectType: options.project,
 			minSeverity: options.minSeverity ?? config.minSeverity ?? DEFAULT_MIN_SEVERITY,
 			failOn: options.failOn ?? config.failOn ?? DEFAULT_FAIL_ON,
-			cwd: io.cwd(),
-			exclude: [...config.exclude, ...(options.exclude ?? [])],
+			cwd,
+			exclude,
+			excludeFrom: configPath
+				? { folder: path.dirname(configPath), patterns: config.exclude }
+				: undefined,
 			includeDependencies: options.includeDeps ?? config.includeDependencies ?? false,
 			rules,
 			configPath,
@@ -236,12 +249,9 @@ async function handleAnalyze(
 		}
 	}
 
-	if (options.json !== undefined) {
-		await writeReport(options.json, jsonReport, io.cwd())
-	}
-
-	if (options.html !== undefined) {
-		await writeReport(options.html, renderHtmlReport(result), io.cwd())
+	for (const report of reports) {
+		const content = report.flag === "--json" ? jsonReport : renderHtmlReport(result)
+		await writeReport(report, content, reports)
 	}
 
 	if (options.strict && !result.complete) {
@@ -252,52 +262,26 @@ async function handleAnalyze(
 	return execution.hasFailingFindings ? 1 : 0
 }
 
+/** An empty path, often an unset variable in a script, would stand for the current folder. */
+function assertNotEmpty(values: [name: string, value: unknown][]): void {
+	for (const [name, value] of values) {
+		if (value === "") {
+			throw new AnalysisFailure("usage", `${name} must not be empty.`)
+		}
+	}
+}
+
 async function findConfig(
 	targetPath: string,
+	isFile: boolean,
 	options: AnalyzeCliOptions,
-	io: CliIo,
+	cwd: string,
 ): Promise<string | undefined> {
 	if (options.config === false) {
 		return undefined
 	}
 
 	return typeof options.config === "string"
-		? path.resolve(io.cwd(), options.config)
-		: findConfigFile(targetPath)
-}
-
-/** A typing mistake must not replace source code, or one report with the other. */
-async function assertReportPaths(options: AnalyzeCliOptions, cwd: string): Promise<void> {
-	const seen = new Set<string>()
-
-	for (const [flag, filePath] of [
-		["--json", options.json],
-		["--html", options.html],
-	]) {
-		if (filePath === undefined) {
-			continue
-		}
-
-		const absolutePath = path.resolve(cwd, filePath)
-		const real = await realPath(absolutePath)
-		if (isSolidityFile(absolutePath) || isSolidityFile(real)) {
-			throw new AnalysisFailure("usage", `${flag} must not write to a .sol file: ${filePath}`)
-		}
-
-		if (seen.has(absolutePath) || seen.has(real)) {
-			throw new AnalysisFailure("usage", "--json and --html must write to different files.")
-		}
-		seen.add(absolutePath).add(real)
-	}
-}
-
-async function writeReport(filePath: string, content: string, cwd: string): Promise<void> {
-	const absolutePath = path.resolve(cwd, filePath)
-
-	try {
-		await fs.mkdir(path.dirname(absolutePath), { recursive: true })
-		await fs.writeFile(absolutePath, content, "utf8")
-	} catch (error) {
-		throw new AnalysisFailure("io", `Unable to write report ${filePath}: ${errorCode(error)}`)
-	}
+		? path.resolve(cwd, options.config)
+		: findConfigFile(targetPath, isFile, options.project)
 }

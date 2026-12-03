@@ -1,10 +1,20 @@
+import path from "node:path"
+
 import { afterEach, describe, expect, test, vi } from "vitest"
 
 import { analyzeTarget } from "../src/core/analyzer"
 import { matchesGlob } from "../src/core/glob"
 import { sortFindings, summarizeFindings, summarizeTriggeredRules } from "../src/core/severity"
 import type { Confidence, Finding, RuleDefinition, Severity } from "../src/core/types"
-import { dedupeFindings, escapeHtml, groupFindingsByContract } from "../src/core/utils"
+import {
+	dedupeFindings,
+	displayPath,
+	escapeControls,
+	escapeHtml,
+	findLineStarts,
+	groupFindingsByContract,
+	positionAt,
+} from "../src/core/utils"
 import { withTempProject } from "./helpers"
 
 function finding(overrides: Partial<Finding> & { file?: string; line?: number } = {}): Finding {
@@ -48,12 +58,13 @@ async function analyze(
 	rules: RuleDefinition[],
 	source: Record<string, string> = { "a.sol": "contract A {}" },
 	failOn: Severity = "low",
+	minSeverity: Severity = "low",
 ) {
 	let execution: Awaited<ReturnType<typeof analyzeTarget>> | undefined
 
 	await withTempProject({ ".git/HEAD": "", ...source }, async (root) => {
 		execution = await analyzeTarget(
-			{ targetPath: root, projectType: "auto", minSeverity: "low", failOn, cwd: root },
+			{ targetPath: root, projectType: "auto", minSeverity, failOn, cwd: root },
 			rules,
 		)
 	})
@@ -82,6 +93,28 @@ describe("analyzer", () => {
 		const source = { "a.sol": "contract A {}" }
 		expect((await analyze([rule("rule", run)], source, "high")).hasFailingFindings).toBe(false)
 		expect((await analyze([rule("rule", run)], source, "medium")).hasFailingFindings).toBe(true)
+	})
+
+	test("the summary counts hidden findings, the triggered rules do not", async () => {
+		const shown = finding({ ruleId: "shown", severity: "high" })
+		const hidden = finding({ ruleId: "hidden", severity: "low" })
+		const rules = [rule("shown", () => [shown]), rule("hidden", () => [hidden])]
+		const { result } = await analyze(rules, undefined, "critical", "medium")
+		expect(result.findings.map((item) => item.ruleId)).toEqual(["shown"])
+		expect(result.summary).toEqual({ total: 2, critical: 0, high: 1, medium: 0, low: 1 })
+		expect(result.rulesTriggered.map((item) => item.ruleId)).toEqual(["shown"])
+	})
+
+	test("a rule that uses up the stack is said to have met nested code", async () => {
+		const broken = rule("broken", () => {
+			const again = (): number => again() + 1
+			again()
+			return []
+		})
+		const { result } = await analyze([broken])
+		expect(result.warnings[0].detail).toBe(
+			"This rule failed, so its findings are missing: the code is too deeply nested.",
+		)
 	})
 
 	test("rules see the files in code unit order", async () => {
@@ -193,6 +226,39 @@ describe("duplicates", () => {
 			finding({ message: "x" }),
 		]
 		expect(dedupeFindings([finding(), finding(), ...other])).toEqual([finding(), ...other])
+	})
+})
+
+describe("positions", () => {
+	test("count lines that end with LF, CRLF or CR", () => {
+		const text = "a\nbc\r\n\rd"
+		const starts = findLineStarts(text)
+		expect(starts).toEqual([0, 2, 6, 7])
+		expect([0, 1, 2, 3, 4, 6, 7, 8].map((offset) => positionAt(starts, offset))).toEqual([
+			[1, 1],
+			[1, 2],
+			[2, 1],
+			[2, 2],
+			[2, 3],
+			[3, 1],
+			[4, 1],
+			[4, 2],
+		])
+		expect(positionAt(findLineStarts(""), 0)).toEqual([1, 1])
+	})
+})
+
+describe("paths", () => {
+	test("on another Windows drive are shown without folders", () => {
+		expect(displayPath("C:\\work", "D:\\secret\\a.sol", path.win32)).toBe("a.sol")
+		expect(displayPath("C:\\work", "C:\\work\\x\\a.sol", path.win32)).toBe("x/a.sol")
+		expect(displayPath("C:\\work", "c:\\WORK", path.win32)).toBe(".")
+	})
+})
+
+describe("control characters", () => {
+	test("include line and paragraph separators", () => {
+		expect(escapeControls("a\u2028b\u2029c\u00ADd")).toBe("a\\u{2028}b\\u{2029}c\\u{ad}d")
 	})
 })
 

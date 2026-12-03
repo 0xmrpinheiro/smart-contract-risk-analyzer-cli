@@ -13,7 +13,7 @@ import {
 } from "./ast"
 import { REPORT_SCHEMA_VERSION, TOOL_NAME, TOOL_VERSION } from "./constants"
 import { buildContractModels } from "./contract-model"
-import { AnalysisFailure, errorCode } from "./errors"
+import { AnalysisFailure, debugError, describeError, errorCode } from "./errors"
 import { matchesGlob } from "./glob"
 import { isDependency, prepareProject, realPath, resolveImportSpecifier } from "./project"
 import {
@@ -22,10 +22,11 @@ import {
 	summarizeFindings,
 	summarizeTriggeredRules,
 } from "./severity"
-import { isSuppressed, readDisableComments } from "./suppressions"
+import { createSuppressionCheck, readDisableComments } from "./suppressions"
 import type {
 	AnalysisContext,
 	AnalysisResult,
+	AnalysisWarning,
 	AnalyzeExecution,
 	AnalyzeOptions,
 	Confidence,
@@ -41,10 +42,12 @@ import {
 	compareText,
 	dedupeFindings,
 	displayPath,
+	findLineStarts,
 	isNotice,
 	isSolidityFile,
 	positionAt,
 	relativePath,
+	toPosixPath,
 } from "./utils"
 
 export async function analyzeTarget(
@@ -61,7 +64,12 @@ export async function analyzeTarget(
 		models: buildContractModels(parsedFiles),
 	}
 
-	const byPath = new Map(parsedFiles.map((file) => [file.filePath, file]))
+	noteUnknownRules(
+		parsedFiles,
+		rules.map((rule) => rule.id),
+		warnings,
+	)
+	const isSuppressed = createSuppressionCheck(parsedFiles)
 	const allFindings = rules
 		.filter((rule) => !options.rules?.get(rule.id)?.off)
 		.flatMap((rule) => runRule(rule, context))
@@ -71,7 +79,7 @@ export async function analyzeTarget(
 		})
 	const uniqueFindings = dedupeFindings(sortFindings(allFindings))
 	const rawFindings = uniqueFindings
-		.filter((finding) => !isSuppressed(finding, byPath.get(finding.location.filePath)))
+		.filter((finding) => !isSuppressed(finding))
 		.map((finding) => ({
 			...finding,
 			location: { ...finding.location, filePath: displayPath(cwd, finding.location.filePath) },
@@ -92,6 +100,8 @@ export async function analyzeTarget(
 		complete: warnings.every(isNotice),
 		warnings,
 		suppressed: uniqueFindings.length - rawFindings.length,
+		excludedFiles: parsedFiles.filter((file) => file.isExcluded).length,
+		disabledRules: rules.map(({ id }) => id).filter((id) => options.rules?.get(id)?.off),
 		summary: summarizeFindings(rawFindings),
 		findings: filteredFindings,
 		rulesTriggered: summarizeTriggeredRules(filteredFindings),
@@ -115,14 +125,36 @@ function runRule(rule: RuleDefinition, context: AnalysisContext): Finding[] {
 	try {
 		return rule.run(context)
 	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error)
+		debugError(error)
 		context.project.warnings.push({
 			kind: "rule-error",
 			file: ".",
 			ruleId: rule.id,
-			detail: `This rule failed, so its findings are missing: ${reason}`,
+			detail: `This rule failed, so its findings are missing: ${describeError(error)}`,
 		})
 		return []
+	}
+}
+
+/** A typing mistake in a comment would otherwise look like a finding that cannot be hidden. */
+function noteUnknownRules(
+	files: ParsedSource[],
+	ruleIds: string[],
+	warnings: AnalysisWarning[],
+): void {
+	const known = new Set(ruleIds)
+
+	for (const { relativePath: file, disableComments, isReported } of files) {
+		for (const comment of isReported ? disableComments : []) {
+			const unknown = comment.ruleIds.filter((id) => !known.has(id))
+			if (unknown.length > 0) {
+				warnings.push({
+					kind: "unknown-rule",
+					file,
+					detail: `The disable comment in line ${comment.ownLine} names unknown rules: ${unknown.join(", ")}. A reason needs "--" in front of it.`,
+				})
+			}
+		}
 	}
 }
 
@@ -187,6 +219,7 @@ async function parseFile(
 	try {
 		bytes = await fs.readFile(filePath)
 	} catch (error) {
+		debugError(error)
 		const detail = `Unable to read: ${errorCode(error)}`
 		project.warnings.push({ kind: "read-error", file: relative, detail })
 		return undefined
@@ -197,31 +230,47 @@ async function parseFile(
 		ParsedSource,
 		"ast" | "contracts" | "freeFunctions" | "usedLibraries" | "disableComments"
 	>
+	const lineStarts = findLineStarts(content)
 
 	try {
-		syntax = parseSyntax(content)
+		syntax = parseSyntax(content, lineStarts)
 	} catch (error) {
+		debugError(error)
 		const detail = `Unable to parse: ${explainParseError(error, bytes)}`
 		project.warnings.push({ kind: "parse-error", file: relative, detail })
 		return undefined
 	}
 
 	const imports = await extractImports(syntax.ast, filePath, project)
-	const isExcluded = (options.exclude ?? []).some((pattern) => matchesGlob(pattern, relative))
-	const isOwnCode = entries.has(filePath) || !isDependency(project, filePath)
+	const isOwnCode = entries.has(filePath) || !(await isDependency(project, filePath))
+	const canBeReported = isOwnCode || Boolean(options.includeDependencies)
+	const isExcluded = canBeReported && matchesExclude(options, filePath, relative)
 
 	return {
 		filePath,
 		relativePath: relative,
 		content,
+		lineStarts,
 		...syntax,
 		imports,
-		isReported: !isExcluded && (isOwnCode || Boolean(options.includeDependencies)),
+		isExcluded,
+		isReported: canBeReported && !isExcluded,
 	}
+}
+
+function matchesExclude(options: AnalyzeOptions, filePath: string, relative: string): boolean {
+	const { folder, patterns } = options.excludeFrom ?? { folder: "", patterns: [] }
+	const inFolder = toPosixPath(path.relative(folder, filePath))
+
+	return (
+		(options.exclude ?? []).some((pattern) => matchesGlob(pattern, relative)) ||
+		patterns.some((pattern) => matchesGlob(pattern, inFolder))
+	)
 }
 
 function parseSyntax(
 	content: string,
+	lineStarts: number[],
 ): Pick<ParsedSource, "ast" | "contracts" | "freeFunctions" | "usedLibraries" | "disableComments"> {
 	const { tokens, ...ast } = parse(content, { loc: true, range: true, tokens: true })
 
@@ -232,7 +281,7 @@ function parseSyntax(
 			node.type === "FunctionDefinition" ? [describeFunction(node, "free")] : [],
 		),
 		usedLibraries: findUsedLibraries(ast.children as ASTNode[]),
-		disableComments: readDisableComments(tokens ?? [], content),
+		disableComments: readDisableComments(tokens ?? [], lineStarts),
 	}
 }
 
@@ -248,7 +297,11 @@ function explainParseError(error: unknown, bytes: Buffer): string {
 		return "the file is not valid UTF-8."
 	}
 
-	return error instanceof ParserError ? error.message : "the Solidity syntax is not valid."
+	if (error instanceof ParserError || error instanceof RangeError) {
+		return describeError(error)
+	}
+
+	return "the Solidity syntax is not valid."
 }
 
 async function extractImports(
@@ -428,7 +481,7 @@ export function createFinding(
 		location: {
 			filePath: file.filePath,
 			relativePath: file.relativePath,
-			...resolveSpan(file.content, overrides.span ?? node),
+			...resolveSpan(file.lineStarts, overrides.span ?? node),
 		},
 		contractName: overrides.contractName,
 		functionName: overrides.functionName,
@@ -437,13 +490,13 @@ export function createFinding(
 
 /** 1-based start, and 1-based end just after the last character. */
 function resolveSpan(
-	content: string,
+	lineStarts: number[],
 	node: Span,
 ): { line: number; column: number; endLine: number; endColumn: number } {
 	const start = node.range?.[0] ?? 0
 	const end = (node.range?.[1] ?? start) + 1
-	const [line, column] = positionAt(content, start)
-	const [endLine, endColumn] = positionAt(content, end)
+	const [line, column] = positionAt(lineStarts, start)
+	const [endLine, endColumn] = positionAt(lineStarts, end)
 
 	return { line, column, endLine, endColumn }
 }

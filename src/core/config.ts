@@ -1,10 +1,10 @@
-import { promises as fs } from "node:fs"
 import path from "node:path"
 
 import { SEVERITY_LEVELS } from "./constants"
-import { AnalysisFailure } from "./errors"
-import { ancestorsOf, exists, findRepositoryRoot } from "./project"
-import type { RuleOverride, Severity } from "./types"
+import { AnalysisFailure, debugError, errorCode } from "./errors"
+import { findGlobProblem } from "./glob"
+import { ancestorsOf, exists, locateProject, readText } from "./project"
+import type { ProjectType, RuleOverride, Severity } from "./types"
 
 export const CONFIG_FILE = "scra.config.json"
 
@@ -20,15 +20,16 @@ const KEYS = ["exclude", "rules", "failOn", "minSeverity", "includeDependencies"
 
 export const EMPTY_CONFIG: ScraConfig = { exclude: [], rules: new Map() }
 
-/** The nearest config file, from the target up to the repository root. */
-export async function findConfigFile(targetPath: string): Promise<string | undefined> {
-	const isDirectory = await fs.stat(targetPath).then(
-		(stats) => stats.isDirectory(),
-		() => false,
-	)
-	const start = isDirectory ? targetPath : path.dirname(targetPath)
+/** The nearest config file, up to the repository root, or the project root without a repository. */
+export async function findConfigFile(
+	targetPath: string,
+	isFile: boolean,
+	projectType: ProjectType,
+): Promise<string | undefined> {
+	const location = await locateProject(targetPath, isFile, projectType)
+	const last = location.hasRepository ? location.repositoryRoot : location.projectRoot
 
-	for (const directory of ancestorsOf(start, await findRepositoryRoot(start))) {
+	for (const directory of ancestorsOf(isFile ? path.dirname(targetPath) : targetPath, last)) {
 		const candidate = path.join(directory, CONFIG_FILE)
 		if (await exists(candidate)) {
 			return candidate
@@ -44,9 +45,10 @@ export async function loadConfig(filePath: string, ruleIds: string[]): Promise<S
 	let source: string
 
 	try {
-		source = await fs.readFile(filePath, "utf8")
-	} catch {
-		throw new AnalysisFailure("config", `Unable to read config file ${name}`)
+		source = await readText(filePath)
+	} catch (error) {
+		debugError(error)
+		throw new AnalysisFailure("config", `Unable to read config file ${name}: ${errorCode(error)}`)
 	}
 
 	let parsed: unknown
@@ -67,6 +69,16 @@ export function assertRuleIds(ids: string[], ruleIds: string[], where: string): 
 				"usage",
 				`Unknown rule "${id}" in ${where}. Valid rules: ${ruleIds.join(", ")}`,
 			)
+		}
+	}
+}
+
+/** A pattern that cannot match would leave the reader with the wrong idea of the report. */
+export function assertPatterns(patterns: string[], where: string): void {
+	for (const pattern of patterns) {
+		const problem = findGlobProblem(pattern)
+		if (problem) {
+			throw new AnalysisFailure("usage", `Pattern "${pattern}" in ${where} ${problem}.`)
 		}
 	}
 }
@@ -98,17 +110,18 @@ function validate(value: unknown, ruleIds: string[], name: string): ScraConfig {
 		}
 	}
 
-	const exclude = value.exclude ?? []
+	const { exclude = [] } = value
 	if (!Array.isArray(exclude) || exclude.some((item) => typeof item !== "string")) {
 		return fail(name, '"exclude" must be a list of strings')
 	}
+	assertPatterns(exclude, `"exclude" in ${name}`)
 
 	const { includeDependencies } = value
 	if (includeDependencies !== undefined && typeof includeDependencies !== "boolean") {
 		return fail(name, '"includeDependencies" must be true or false')
 	}
 
-	const entries = value.rules ?? {}
+	const { rules: entries = {} } = value
 	if (!isObject(entries)) {
 		return fail(name, '"rules" must be an object')
 	}

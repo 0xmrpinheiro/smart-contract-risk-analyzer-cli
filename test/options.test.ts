@@ -4,8 +4,8 @@ import path from "node:path"
 import { describe, expect, test } from "vitest"
 
 import { runCli } from "../src/cli/program"
-import { matchesGlob } from "../src/core/glob"
-import { BAD, BAD_IDS, WARN, run, withTempProject } from "./helpers"
+import { findGlobProblem, matchesGlob } from "../src/core/glob"
+import { BAD, BAD_IDS, WARN, run, runIn, withTempProject } from "./helpers"
 
 describe("command line", () => {
 	test("analyzes the current folder by default", async () => {
@@ -140,6 +140,41 @@ describe("config file", () => {
 		expect((await run(files, ["src", "--no-config"])).ids).toEqual(BAD_IDS("src/a.sol"))
 	})
 
+	test("has exclude paths relative to its own folder", async () => {
+		const files = {
+			"scra.config.json": '{ "exclude": ["pkg/mocks", "**/*.t.sol"] }',
+			"pkg/foundry.toml": "",
+			"pkg/mocks/M.sol": BAD,
+			"pkg/src/A.sol": BAD,
+			"pkg/src/A.t.sol": BAD,
+			"mocks/M.sol": BAD,
+		}
+		for (const target of ["pkg", "pkg/src", "pkg/src/A.sol"]) {
+			expect((await run(files, [target])).files).toEqual(["src/A.sol"])
+		}
+		expect((await run(files, ["pkg/mocks/M.sol"])).files).toEqual([])
+		expect((await run(files, ["."])).files).toContain("mocks/M.sol")
+
+		const other = { "a.sol": BAD, "ci/scra.json": '{ "exclude": ["a.sol"] }' }
+		expect((await run(other, ["--config", "ci/scra.json"])).files).toEqual(["a.sol"])
+	})
+
+	test("may start with a byte order mark", async () => {
+		const files = { "a.sol": BAD, "scra.config.json": '\uFEFF{ "exclude": ["a.sol"] }' }
+		expect(await run(files, [])).toMatchObject({ code: 0, ids: [], stderr: "" })
+	})
+
+	test("in UTF-16 gets an error that names the encoding", async () => {
+		const result = await run({ "a.sol": BAD }, [], (root) =>
+			fs.writeFile(path.join(root, "scra.config.json"), "\uFEFF{}", "utf16le"),
+		)
+		expect(result).toMatchObject({
+			code: 2,
+			stderr:
+				"Unable to read config file scra.config.json: the file is UTF-16 or binary. Save it as UTF-8\n",
+		})
+	})
+
 	test("can be another file", async () => {
 		const files = { "a.sol": BAD, "ci.json": '{ "exclude": ["a.sol"] }' }
 		expect((await run(files, ["--config", "ci.json"])).ids).toEqual([])
@@ -150,6 +185,9 @@ describe("config file", () => {
 		["[]", "JSON object"],
 		['{ "exclud": [] }', 'unknown key "exclud"'],
 		['{ "exclude": "x" }', "list of strings"],
+		['{ "exclude": null }', "list of strings"],
+		['{ "exclude": ["/a.sol"] }', 'Pattern "/a.sol" in "exclude" in scra.config.json must be'],
+		['{ "rules": null }', '"rules" must be an object'],
 		['{ "failOn": "huge" }', '"failOn" must be one of'],
 		['{ "includeDependencies": 1 }', "true or false"],
 		['{ "rules": { "nope": "off" } }', 'Unknown rule "nope"'],
@@ -247,7 +285,193 @@ describe("report files", () => {
 	})
 })
 
+describe("command line values", () => {
+	test.each([
+		[[""], "The target must not be empty."],
+		[[".", "--json", ""], "--json must not be empty."],
+		[[".", "--html", ""], "--html must not be empty."],
+		[[".", "--config", ""], "--config must not be empty."],
+		[[".", "--exclude", "/a.sol"], 'Pattern "/a.sol" in --exclude must be a relative path.'],
+	])("%j gives a clear error", async (args, message) => {
+		expect(await run({ "a.sol": BAD }, args)).toMatchObject({
+			code: 2,
+			stdout: "",
+			stderr: `${message}\n`,
+		})
+	})
+})
+
+describe("unknown rules in comments", () => {
+	const CALL = "selfdestruct(payable(msg.sender));"
+	const withLine = (line: string): Record<string, string> => ({
+		"a.sol": `contract Bad {\nfunction kill() external {\n${line}\n} }`,
+	})
+
+	test.each([
+		[`// scra-disable-next-line selfdestruct\n${CALL}`, "selfdestruct"],
+		[`${CALL} // scra-disable-line because it is fine`, "because, it, is, fine"],
+		[`${CALL} // scra-disable-line-foo`, "-foo"],
+	])("%s gives a note", async (line, names) => {
+		const result = await run(withLine(line), ["--strict"])
+		expect(result).toMatchObject({ code: 1, complete: true })
+		expect(result.ids).toContain("a.sol selfdestruct-usage")
+		expect(result.warnings).toEqual([
+			{
+				kind: "unknown-rule",
+				file: "a.sol",
+				detail: `The disable comment in line 3 names unknown rules: ${names}. A reason needs "--" in front of it.`,
+			},
+		])
+	})
+
+	test("the known rules next to them still count", async () => {
+		const result = await run(withLine(`${CALL} // scra-disable-line nope, selfdestruct-usage`), [])
+		expect(result.ids).toEqual(["a.sol missing-access-control"])
+		expect(result.warnings).toHaveLength(1)
+	})
+
+	test("give no note in dependencies, or when the rule is switched off", async () => {
+		const dependency = {
+			"a.sol": 'import "./node_modules/d.sol";',
+			"node_modules/d.sol": "// scra-disable-line nope\ncontract D {}",
+		}
+		expect((await run(dependency, [])).warnings).toEqual([])
+		const off = withLine(`${CALL} // scra-disable-line selfdestruct-usage`)
+		expect((await run(off, [".", "--disable", "selfdestruct-usage"])).warnings).toEqual([])
+	})
+
+	test("a longer word is not a comment of this kind", async () => {
+		const result = await run(withLine(`${CALL} // scra-disable-lineselfdestruct-usage`), [])
+		expect(result.ids).toContain("a.sol selfdestruct-usage")
+	})
+})
+
+describe("what was hidden", () => {
+	test("is part of the json report", async () => {
+		const files = {
+			"a.sol": `import "./node_modules/mocks/d.sol"; ${BAD}`,
+			"mocks/b.sol": BAD,
+			"mocks/c.sol": BAD,
+			"node_modules/mocks/d.sol": "contract D {}",
+			"scra.config.json": '{ "exclude": ["**/mocks"], "rules": { "tx-origin-auth": "off" } }',
+		}
+		const report = JSON.parse((await run(files, [".", "--disable", "weak-randomness"])).stdout)
+		expect(report).toMatchObject({
+			excludedFiles: 2,
+			disabledRules: expect.arrayContaining(["tx-origin-auth", "weak-randomness"]),
+		})
+		expect(report.disabledRules).toHaveLength(2)
+
+		const plain = JSON.parse((await run({ "a.sol": BAD }, [])).stdout)
+		expect(plain).toMatchObject({ excludedFiles: 0, disabledRules: [] })
+	})
+})
+
+describe("large input", () => {
+	test("30,000 disable comments take little time", { timeout: 60_000 }, async () => {
+		const comments = "// scra-disable-next-line tx-origin-auth\n".repeat(30_000)
+		await withTempProject({ ".git/HEAD": "", "a.sol": `${comments}${BAD}` }, async (root) => {
+			const start = performance.now()
+			const result = await runIn(root, ["."])
+			expect(result.ids).toEqual(BAD_IDS("a.sol"))
+			// About 1 second. It was about 50 before.
+			expect(performance.now() - start).toBeLessThan(10_000)
+		})
+	})
+
+	test(
+		"an inheritance chain of 3,000 contracts does not end the run",
+		{ timeout: 60_000 },
+		async () => {
+			// The contracts come derived first, so that the whole chain is open at once.
+			const contracts = Array.from(
+				{ length: 3000 },
+				(_, index) => `contract C${index} is C${index + 1} {}`,
+			)
+			const source = `${contracts.join("\n")}\ncontract C3000 {}\n${BAD}`
+			const result = await run({ "a.sol": source }, [])
+			expect(result).toMatchObject({ code: 1, stderr: "", complete: true })
+			expect(result.ids).toEqual(BAD_IDS("a.sol"))
+		},
+	)
+
+	test("code that is nested too deeply is called that", { timeout: 60_000 }, async () => {
+		const blocks = `contract C { function f() public ${"{".repeat(6000)}${"}".repeat(6000)} }`
+		const result = await run({ "a.sol": BAD, "b.sol": blocks }, [])
+		expect(result).toMatchObject({ code: 1, complete: false })
+		expect(result.warnings).toEqual([
+			{
+				kind: "parse-error",
+				file: "b.sol",
+				detail: "Unable to parse: the code is too deeply nested.",
+			},
+		])
+	})
+})
+
+describe("patterns that cannot match", () => {
+	test.each(["", "./", ".", "/A.sol", "a//", "a//b", "a/./b", "../x", "a/../b"])(
+		"%j",
+		(pattern) => {
+			expect(findGlobProblem(pattern)).toBeDefined()
+		},
+	)
+
+	test.each(["C:\\x\\A.sol", "c:/x", "\\A.sol", "{A,B}.sol", "src/{a,b}/*.sol", "!A.sol"])(
+		"%j",
+		(pattern) => {
+			expect(findGlobProblem(pattern)).toBeDefined()
+		},
+	)
+
+	test.each([
+		"A.sol",
+		"./A.sol",
+		"test/",
+		"**",
+		"**/",
+		"*.t.sol",
+		"a\\b.sol",
+		"[a].sol",
+		"..a",
+		"{a}",
+	])("%j can match", (pattern) => {
+		expect(findGlobProblem(pattern)).toBeUndefined()
+	})
+})
+
 describe("glob patterns", () => {
+	test("with many stars are matched quickly", () => {
+		const start = performance.now()
+		expect(matchesGlob("*a*a*a*a*a*a*a*b", `${"a".repeat(200)}.sol`)).toBe(false)
+		expect(matchesGlob("**/a**/a**/**/**/a**b", `${"a/".repeat(100)}c.sol`)).toBe(false)
+		expect(performance.now() - start).toBeLessThan(1000)
+	})
+
+	test("can ignore letter case", () => {
+		expect(matchesGlob("SRC/*.SOL", "src/a.sol", true)).toBe(true)
+		expect(matchesGlob("SRC/*.SOL", "src/a.sol", false)).toBe(false)
+	})
+
+	test.each([
+		["**", "a/b.sol", true],
+		["a/**/b.sol", "a/b.sol", true],
+		["a/**/b.sol", "a/x/y/b.sol", true],
+		["a/**/b.sol", "a/xb.sol", false],
+		["**/b", "ab/c.sol", false],
+		["a**c", "a/b/c", true],
+		["a**", "b/a.sol", false],
+		["*", "a/b.sol", true],
+		["*.sol", "a/b.sol", false],
+		["?.sol", "\u{1F600}.sol", true],
+		["a*b*c.sol", "axxbxxc.sol", true],
+		["a*b*c.sol", "axxcxxb.sol", false],
+		["src", "src", true],
+		["src/a", "src", false],
+	])("%s on %s is %s, as before", (pattern, file, expected) => {
+		expect(matchesGlob(pattern, file)).toBe(expected)
+	})
+
 	test.each([
 		["test", "test/a/b.sol", true],
 		["test/", "test/a.sol", true],
