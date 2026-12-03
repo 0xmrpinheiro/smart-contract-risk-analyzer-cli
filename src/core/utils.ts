@@ -11,8 +11,15 @@ export function compareText(left: string, right: string): number {
 	return left < right ? -1 : 1
 }
 
-export function toPosixPath(value: string): string {
-	return value.split(path.sep).join("/")
+/** On these systems `Test` and `test` are normally the same folder. */
+export const IGNORES_CASE = ["win32", "darwin"].includes(process.platform)
+
+export function foldCase(value: string, ignoreCase = IGNORES_CASE): string {
+	return ignoreCase ? value.toLowerCase() : value
+}
+
+export function toPosixPath(value: string, paths: path.PlatformPath = path): string {
+	return value.split(paths.sep).join("/")
 }
 
 export function relativePath(from: string, to: string): string {
@@ -21,14 +28,14 @@ export function relativePath(from: string, to: string): string {
 }
 
 /** Path to print in a report. Never absolute, so reports do not expose local folders. */
-export function displayPath(cwd: string, target: string): string {
-	const result = path.relative(cwd, target)
+export function displayPath(cwd: string, target: string, paths: path.PlatformPath = path): string {
+	const result = paths.relative(cwd, target)
 
 	if (result.length === 0) {
 		return "."
 	}
 
-	return path.isAbsolute(result) ? path.basename(target) : toPosixPath(result)
+	return paths.isAbsolute(result) ? paths.basename(target) : toPosixPath(result, paths)
 }
 
 /** True when `target` is `folder` or below it. */
@@ -41,23 +48,56 @@ export function isSolidityFile(filePath: string): boolean {
 	return path.extname(filePath).toLowerCase() === ".sol"
 }
 
-/** Line and column, both from 1. A line ends with LF, CRLF or CR. */
-export function positionAt(content: string, offset: number): [number, number] {
-	const lines = content.slice(0, offset).split(/\r\n|\r|\n/u)
-	return [lines.length, (lines.at(-1) ?? "").length + 1]
+/** The offset where each line starts. A line ends with LF, CRLF or CR. */
+export function findLineStarts(content: string): number[] {
+	const starts = [0]
+
+	for (const match of content.matchAll(/\r\n|\r|\n/gu)) {
+		starts.push(match.index + match[0].length)
+	}
+
+	return starts
 }
+
+/** Line and column, both from 1. */
+export function positionAt(lineStarts: number[], offset: number): [number, number] {
+	let low = 0
+	let high = lineStarts.length - 1
+
+	while (low < high) {
+		const middle = Math.ceil((low + high) / 2)
+		if (lineStarts[middle] <= offset) {
+			low = middle
+		} else {
+			high = middle - 1
+		}
+	}
+
+	return [low + 1, offset - lineStarts[low] + 1]
+}
+
+const CONTROLS_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
 
 /** Makes control and invisible characters visible, so that a name cannot change the terminal. */
 export function escapeControls(value: string): string {
-	return value.replace(
-		/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
-		(character) => `\\u{${character.codePointAt(0)?.toString(16)}}`,
+	return value.replace(CONTROLS_RE, (character) => `\\u{${character.codePointAt(0)?.toString(16)}}`)
+}
+
+/** The same for JSON text, as escapes that a JSON parser turns back. Keeps the line ends. */
+export function escapeJsonControls(json: string): string {
+	return json.replace(CONTROLS_RE, (character) =>
+		character === "\n"
+			? character
+			: character.replace(
+					/./gs,
+					(unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`,
+				),
 	)
 }
 
 /** A notice is worth reading, but all code was still read. */
 export function isNotice(warning: AnalysisWarning): boolean {
-	return warning.kind === "nested-project"
+	return warning.kind === "nested-project" || warning.kind === "unknown-rule"
 }
 
 export function describeWarning(warning: AnalysisWarning): string {

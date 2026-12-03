@@ -1,5 +1,11 @@
 import type { AnalysisResult, AnalysisWarning, Finding } from "../core/types"
-import { describeWarning, escapeHtml, groupFindingsByContract, isNotice } from "../core/utils"
+import {
+	describeWarning,
+	escapeControls,
+	escapeHtml,
+	groupFindingsByContract,
+	isNotice,
+} from "../core/utils"
 
 export function renderHtmlReport(result: AnalysisResult): string {
 	const groupedFindings = groupFindingsByContract(result.findings)
@@ -177,9 +183,9 @@ export function renderHtmlReport(result: AnalysisResult): string {
         <div>
           <h1>Smart Contract Risk Analyzer</h1>
           <div class="meta">
-            <span class="pill">Target: ${escapeHtml(result.target)}</span>
-            <span class="pill">Project: ${escapeHtml(result.projectType)}</span>
-            <span class="pill">Version: ${escapeHtml(result.version)}</span>${renderPills(result)}
+            <span class="pill">Target: ${shown(result.target)}</span>
+            <span class="pill">Project: ${shown(result.projectType)}</span>
+            <span class="pill">Version: ${shown(result.version)}</span>${renderPills(result)}
           </div>
         </div>
         <div class="metrics">
@@ -232,6 +238,11 @@ export function renderHtmlReport(result: AnalysisResult): string {
 </html>`
 }
 
+/** Text from the analyzed project, safe to put into the page. */
+function shown(value: string): string {
+	return escapeHtml(escapeControls(value))
+}
+
 function renderWarnings(result: AnalysisResult): string {
 	const problems = result.warnings.filter((warning) => !isNotice(warning))
 	const notices = result.warnings.filter(isNotice)
@@ -240,14 +251,12 @@ function renderWarnings(result: AnalysisResult): string {
 		result.complete
 			? ""
 			: renderWarningList("Analysis incomplete: some code could not be read or checked.", problems),
-		notices.length > 0 ? renderWarningList("Nested projects were found.", notices) : "",
+		notices.length > 0 ? renderWarningList("Notes", notices) : "",
 	].join("")
 }
 
 function renderWarningList(title: string, warnings: AnalysisWarning[]): string {
-	const items = warnings
-		.map((warning) => `<li>${escapeHtml(describeWarning(warning))}</li>`)
-		.join("\n")
+	const items = warnings.map((warning) => `<li>${shown(describeWarning(warning))}</li>`).join("\n")
 	return `<section class="limitations"><strong>${title}</strong><ul>${items}</ul></section>`
 }
 
@@ -260,11 +269,17 @@ function renderPills(result: AnalysisResult): string {
 	if (result.suppressed > 0) {
 		texts.push(`Suppressed by comments: ${result.suppressed}`)
 	}
+	if (result.excludedFiles > 0) {
+		texts.push(`Excluded files: ${result.excludedFiles}`)
+	}
+	if (result.disabledRules.length > 0) {
+		texts.push(`Disabled rules: ${result.disabledRules.join(", ")}`)
+	}
 	if (result.findings.length < result.summary.total) {
 		texts.push(`Showing ${result.findings.length} of ${result.summary.total} findings`)
 	}
 
-	return texts.map((text) => `\n            <span class="pill">${escapeHtml(text)}</span>`).join("")
+	return texts.map((text) => `\n            <span class="pill">${shown(text)}</span>`).join("")
 }
 
 function renderEmptyState(result: AnalysisResult): string {
@@ -281,20 +296,20 @@ function renderEmptyState(result: AnalysisResult): string {
 
 function renderGroup([groupName, findings]: [string, Finding[]]): string {
 	return `<section class="group">
-    <h2>${escapeHtml(groupName)}</h2>
+    <h2>${shown(groupName)}</h2>
     ${findings.map(renderFinding).join("\n")}
   </section>`
 }
 
 function renderFinding(finding: Finding): string {
-	return `<article class="finding" data-severity="${escapeHtml(finding.severity)}">
+	return `<article class="finding" data-severity="${shown(finding.severity)}">
     <header>
-      <strong>${escapeHtml(finding.title)}</strong>
-      <span class="severity">${escapeHtml(finding.severity)}</span>
+      <strong>${shown(finding.title)}</strong>
+      <span class="severity">${shown(finding.severity)}</span>
     </header>
-    <p class="rule-meta">${escapeHtml(finding.ruleId)} • ${escapeHtml(finding.category)} • confidence ${escapeHtml(finding.confidence)}</p>
-    <p class="location">${escapeHtml(finding.location.relativePath)}:${finding.location.line}:${finding.location.column}${finding.functionName ? ` • ${escapeHtml(finding.functionName)}` : ""}</p>
-    <p class="message"><strong>Why it matters:</strong> ${escapeHtml(finding.message)}</p>
-    <p class="remediation"><strong>Suggested remediation:</strong> ${escapeHtml(finding.remediation)}</p>
+    <p class="rule-meta">${shown(finding.ruleId)} • ${shown(finding.category)} • confidence ${shown(finding.confidence)}</p>
+    <p class="location">${shown(finding.location.relativePath)}:${finding.location.line}:${finding.location.column}${finding.functionName ? ` • ${shown(finding.functionName)}` : ""}</p>
+    <p class="message"><strong>Why it matters:</strong> ${shown(finding.message)}</p>
+    <p class="remediation"><strong>Suggested remediation:</strong> ${shown(finding.remediation)}</p>
   </article>`
 }

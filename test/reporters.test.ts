@@ -203,6 +203,46 @@ describe("reporters", () => {
 		expect(text).toContain(`Function: ${shown}\n`)
 	})
 
+	test("the json and html reports show control characters as escapes", async () => {
+		const { result } = await analyzeFixture("plain-project")
+		const [finding] = result.findings
+		const evil = "\u001B[2J\u0085\u009B\u202E\u2028\u2029\u{E0041}x"
+		const location = { ...finding.location, relativePath: evil }
+		const changed = {
+			...result,
+			target: evil,
+			complete: false,
+			warnings: [{ kind: "read-error" as const, file: evil, detail: evil }],
+			findings: [{ ...finding, message: evil, contractName: evil, location }],
+		}
+		const json = renderJsonReport(changed)
+		const html = renderHtmlReport(changed)
+
+		for (const character of evil.replace(/[\[2Jx]/g, "")) {
+			expect(json).not.toContain(character)
+			expect(html).not.toContain(character)
+		}
+		expect(JSON.parse(json)).toEqual(JSON.parse(JSON.stringify(changed)))
+		expect(json).toContain("\\u001b[2J\\u0085\\u009b\\u202e\\u2028\\u2029\\udb40\\udc41x")
+		expect(json.split("\n").length).toBe(JSON.stringify(changed, null, 2).split("\n").length + 1)
+		expect(html).toContain("Target: \\u{1b}[2J\\u{85}\\u{9b}\\u{202e}\\u{2028}\\u{2029}\\u{e0041}x")
+	})
+
+	test("the text and html reports say what was excluded and switched off", async () => {
+		const { result } = await analyzeFixture("plain-project")
+		const hidden = { ...result, excludedFiles: 3, disabledRules: ["one", "two"] }
+
+		for (const render of [
+			renderHtmlReport,
+			(item: typeof result) => renderTextReport(item, false),
+		]) {
+			expect(render(hidden)).toContain("Excluded files: 3")
+			expect(render(hidden)).toContain("Disabled rules: one, two")
+			expect(render(result)).not.toContain("Excluded files")
+			expect(render(result)).not.toContain("Disabled rules")
+		}
+	})
+
 	test("the text report names the function, or says that there is none", async () => {
 		const { result } = await analyzeFixture("plain-project")
 		const [finding] = result.findings

@@ -105,16 +105,37 @@ export function buildContractModels(parsedFiles: ParsedSource[]): ContractModels
 	const models: ContractModels = new Map()
 	const orders = new Map<ContractMetadata, ContractMetadata[]>()
 	const missing = new Map<ContractMetadata, Set<string>>()
+	const unresolvedOf = new Map<ContractMetadata, Set<string>>()
 
 	/** The order in which Solidity looks for functions, most derived first. */
-	const orderOf = (current: ContractMetadata): ContractMetadata[] => {
-		const known = orders.get(current)
-		if (known) {
-			return known
+	const orderOf = (start: ContractMetadata): ContractMetadata[] => {
+		// No nested calls: a chain of thousands of contracts would use up the stack.
+		const pending = [start]
+		const basesOf = new Map<ContractMetadata, ContractMetadata[]>()
+
+		for (let current = pending.at(-1); current; current = pending.at(-1)) {
+			const knownBases = basesOf.get(current)
+
+			if (knownBases) {
+				pending.pop()
+				if (!missing.has(current)) {
+					finishOrder(current, knownBases)
+				}
+			} else if (orders.has(current)) {
+				pending.pop()
+			} else {
+				// Stops a contract that inherits from itself.
+				orders.set(current, [current])
+				const bases = findBases(current)
+				basesOf.set(current, bases)
+				pending.push(...bases.filter((base) => !orders.has(base)).reverse())
+			}
 		}
 
-		// Stops a contract that inherits from itself.
-		orders.set(current, [current])
+		return orders.get(start) ?? [start]
+	}
+
+	const findBases = (current: ContractMetadata): ContractMetadata[] => {
 		const file = owner.get(current)
 		const unresolved = new Set<string>()
 		const bases: ContractMetadata[] = []
@@ -128,7 +149,16 @@ export function buildContractModels(parsedFiles: ParsedSource[]): ContractModels
 			}
 		}
 
-		const order = [current, ...mergeOrders([...bases.map(orderOf), bases])]
+		unresolvedOf.set(current, unresolved)
+		return bases
+	}
+
+	const finishOrder = (current: ContractMetadata, bases: ContractMetadata[]): void => {
+		const baseOrders = bases.map((base) => orders.get(base) ?? [base])
+		const merged = bases.length === 1 ? baseOrders[0] : mergeOrders([...baseOrders, bases])
+		const order = [current, ...merged]
+		const unresolved = unresolvedOf.get(current) ?? new Set()
+
 		for (const ancestor of order) {
 			for (const name of missing.get(ancestor) ?? []) {
 				unresolved.add(name)
@@ -136,7 +166,6 @@ export function buildContractModels(parsedFiles: ParsedSource[]): ContractModels
 		}
 		orders.set(current, order)
 		missing.set(current, unresolved)
-		return order
 	}
 
 	for (const contract of owner.keys()) {

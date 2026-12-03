@@ -28,6 +28,12 @@ export function renderTextReport(report: AnalysisResult, useColor: boolean): str
 	if (result.suppressed > 0) {
 		lines.push(`Suppressed by comments: ${result.suppressed}`)
 	}
+	if (result.excludedFiles > 0) {
+		lines.push(`Excluded files: ${result.excludedFiles}`)
+	}
+	if (result.disabledRules.length > 0) {
+		lines.push(`Disabled rules: ${result.disabledRules.join(", ")}`)
+	}
 
 	if (!result.complete) {
 		lines.push("")
