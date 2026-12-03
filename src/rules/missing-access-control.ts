@@ -54,7 +54,7 @@ export const missingAccessControlRule: RuleDefinition = {
 						...findingTarget(target),
 						message: `Function ${target.label} ${problem.reason}, and no access check was found.`,
 						severity: problem.severity,
-						confidence: problem.confidence,
+						confidence: effects.possiblyGuarded ? "low" : problem.confidence,
 						span: signatureSpan(target.file.content, target.fn.node),
 					}),
 				)

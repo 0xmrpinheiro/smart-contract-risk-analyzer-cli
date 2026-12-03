@@ -309,8 +309,33 @@ function k(uint256 f) external { if (msg.sender == owner) { fee = f; } } }`,
 		[],
 	],
 	[
-		"a signature takes the place of a caller check",
-		"contract T { mapping(address => mapping(address => uint256)) allowance;\nfunction permit(address o, address s, uint256 v, uint8 a, bytes32 b, bytes32 c) external { require(ecrecover(b, a, b, c) == o); allowance[o][s] = v; } }",
+		"a signature or proof that is not compared with anything stored",
+		`contract T { uint256 fee; address owner; mapping(bytes32 => bool) used;
+function a(uint256 f, bytes32 h, uint8 v, bytes32 r, bytes32 s) external { ecrecover(h, v, r, s); fee = f; }
+function b(uint256 f, bytes32 h, uint8 v, bytes32 r, bytes32 s) external { address x = ecrecover(h, v, r, s); used[h] = x != owner; fee = f; }
+function c(uint256 f, bytes32 h, uint8 v, bytes32 r, bytes32 s) external { require(ecrecover(h, v, r, s) != address(0)); fee = f; }
+function d(uint256 f, bytes32 h, uint8 v, bytes32 r, bytes32 s, address who) external { require(ecrecover(h, v, r, s) == who); fee = f; }
+function e(uint256 f, bytes32 h, uint8 v, bytes32 r, bytes32 s) external { require(ecrecover(h, v, r, s) == msg.sender); fee = f; }
+function g(uint256 f, bytes32 h, bytes calldata s) external { if (f > 1) { require(ECDSA.recover(h, s) == owner); } fee = f; }
+function i(uint256 f, bytes32[] calldata p, bytes32 root) external { require(MerkleProof.verify(p, root, keccak256(abi.encode(f)))); fee = f; }
+function j(uint256 f, bytes32[] calldata p) external { MerkleProof.verify(p, 0, 0); fee = f; } }`,
+		["2", "3", "4", "5", "6", "7", "8", "9"],
+	],
+	[
+		"signatures and proofs that do limit the call",
+		`contract T { uint256 fee; address owner; bytes32 root; IVerifier verifier; bytes4 constant MAGIC = 0x1626ba7e; mapping(address => bool) isSigner; mapping(address => uint256) nonces; mapping(address => mapping(address => uint256)) allowance;
+function a(uint256 f, bytes32 h, uint8 v, bytes32 r, bytes32 s) external { require(ecrecover(h, v, r, s) == owner); fee = f; }
+function b(uint256 f, bytes32 h, uint8 v, bytes32 r, bytes32 s) external { address x = ecrecover(h, v, r, s); if (x != owner) revert(); fee = f; }
+function c(uint256 f, bytes32 h, bytes calldata s) external { require(isSigner[ECDSA.recover(h, s)]); fee = f; }
+function d(uint256 f, bytes32 h, bytes calldata s) external { (address x, , ) = ECDSA.tryRecover(h, s); require(x == owner); fee = f; }
+function e(uint256 f, bytes32[] calldata p) external { require(MerkleProof.verify(p, root, keccak256(abi.encode(msg.sender, f)))); fee = f; }
+function g(uint256 f, bytes calldata p) external { if (!verifier.verifyProof(p)) revert(); fee = f; }
+function h(uint256 f, bytes32 w, bytes calldata s) external { require(IERC1271(owner).isValidSignature(w, s) == MAGIC); fee = f; }
+function _ok(bytes32 w, bytes calldata s) internal view returns (bool) { return ECDSA.recover(w, s) == owner; }
+function i(uint256 f, bytes32 w, bytes calldata s) external { require(_ok(w, s)); fee = f; }
+function permit(address o, address to, uint256 x, uint8 v, bytes32 r, bytes32 s) external { address who = ecrecover(keccak256(abi.encode(o, nonces[o]++)), v, r, s); require(who != address(0) && who == o); allowance[o][to] = x; }
+function _check(address o, bytes32 w, bytes memory s) internal view { if (!SignatureChecker.isValidSignatureNow(o, w, s)) revert(); }
+function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) external { _check(o, w, s); allowance[o][to] = x; } }`,
 		[],
 	],
 ])
@@ -439,3 +464,11 @@ table("tx-origin-auth", [
 		[],
 	],
 ])
+
+test("a signature check inside a loop leaves a low-confidence finding", async () => {
+	const { findings } = await analyzeSource(
+		"contract T { uint256 fee; mapping(address => bool) isSigner; function f(uint256 x, bytes32 h, bytes[] calldata s) external { for (uint256 i; i < s.length; i++) { require(isSigner[ECDSA.recover(h, s[i])]); } fee = x; } }",
+	)
+
+	expect(findings).toMatchObject([{ ruleId: "missing-access-control", confidence: "low" }])
+})
