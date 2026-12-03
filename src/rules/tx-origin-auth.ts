@@ -29,6 +29,16 @@ export const txOriginAuthRule: RuleDefinition = {
 					}
 				}
 
+				// `address o; o = tx.origin;`
+				if (
+					node.type === "BinaryOperation" &&
+					node.operator === "=" &&
+					node.left.type === "Identifier" &&
+					isOrigin(node.right, aliases)
+				) {
+					aliases.add(node.left.name)
+				}
+
 				const compared = isComparison(node) ? findComparedOrigin(node, aliases) : undefined
 				const isLookup =
 					(node.type === "IndexAccess" && isOrigin(node.index, aliases)) ||
@@ -41,6 +51,7 @@ export const txOriginAuthRule: RuleDefinition = {
 						(item) =>
 							isCondition(item) ||
 							item.type === "ReturnStatement" ||
+							isBoolDeclaration(item) ||
 							(item.type === "ExpressionStatement" && node.type === "FunctionCall"),
 					)
 				const assembly = findAssemblyCheck(node, ancestors)
@@ -100,6 +111,17 @@ function findComparedOrigin(
 		return { origin: left, other: right }
 	}
 	return isOrigin(right, aliases) ? { origin: right, other: left } : undefined
+}
+
+/** `bool ok = isAdmin[tx.origin];` */
+function isBoolDeclaration(node: ASTNode): boolean {
+	const variable =
+		node.type === "VariableDeclarationStatement" ? (node.variables[0] as ASTNode | null) : null
+	return (
+		variable?.type === "VariableDeclaration" &&
+		variable.typeName?.type === "ElementaryTypeName" &&
+		variable.typeName.name === "bool"
+	)
 }
 
 /** `address(0)` */

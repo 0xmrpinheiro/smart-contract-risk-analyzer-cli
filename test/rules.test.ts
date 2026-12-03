@@ -131,7 +131,7 @@ table("external-call-before-state-update", [
 	],
 	[
 		"a nonReentrant function",
-		`contract T { ${LEDGER} modifier nonReentrant() { _; }\nfunction f() external nonReentrant { (bool ok, ) = msg.sender.call(""); require(ok);\nbalances[msg.sender] = 0; } }`,
+		`contract T { ${LEDGER} bool busy; modifier nonReentrant() { _enter(); _; busy = false; } function _enter() private { busy = true; }\nfunction f() external nonReentrant { (bool ok, ) = msg.sender.call(""); require(ok);\nbalances[msg.sender] = 0; } }`,
 		[],
 	],
 	[
@@ -476,7 +476,7 @@ test("a signature check inside a loop leaves a low-confidence finding", async ()
 table("external-call-before-state-update", [
 	[
 		"other names for a guard",
-		`contract T { ${LEDGER} modifier noReentrancy() { _; } bool busy; modifier single() { require(!busy); busy = true; _; busy = false; }\nfunction f() external noReentrancy { (bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; }\nfunction g() external single { (bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; } }`,
+		`contract T { ${LEDGER} bool busy; modifier noReentrancy() { busy = true; _; } modifier single() { require(!busy); busy = true; _; busy = false; }\nfunction f() external noReentrancy { (bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; }\nfunction g() external single { (bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; } }`,
 		[],
 	],
 	[

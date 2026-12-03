@@ -99,6 +99,7 @@ const SELECTORS = new Map([
 	["0xa9059cbb", "transfer"],
 	["0x095ea7b3", "approve"],
 ])
+const CHECK_CALL_RE = /^_*(require|assert|ensure|enforce|check|that|validate)/i
 const DEBT_RE = /debt|borrow|loan|owed/i
 const LIST_WRITE_RE = /^(add|remove|set|push|grant|revoke)$/
 
@@ -219,6 +220,8 @@ class EffectWalker {
 	private collected: Proof | undefined
 	/** Stored variables that are known to be empty. */
 	private readonly empty = new Set<string>()
+	/** What the checks so far prove together. */
+	private known = NO_PROOF
 	/** Set after `if (msg.sender != owner) return;` */
 	private restGuarded = false
 
@@ -233,7 +236,10 @@ class EffectWalker {
 		const { model } = this.scope
 		const target = model && resolveModifier(model, name)
 
-		if (ALWAYS_GUARD_MODIFIER_RE.test(name) && (!target || checksSomething(target.fn.node.body))) {
+		const isInitializer =
+			ALWAYS_GUARD_MODIFIER_RE.test(name) &&
+			(!target || name === "onlyInitializing" || changesState(target.fn.node.body))
+		if (isInitializer && (!target || checksSomething(target.fn.node.body))) {
 			this.effects.guarded = true
 			return
 		}
@@ -242,6 +248,8 @@ class EffectWalker {
 			const bindings = args.map((argument) => ({
 				origin: this.scope.originOf(argument),
 				slot: this.scope.slotOf(argument),
+				initial: argument,
+				from: this.scope,
 			}))
 			const inner = collectEffects(
 				model,
@@ -291,7 +299,8 @@ class EffectWalker {
 			return
 		}
 
-		this.effects.guarded ||= proof.guarded
+		this.known = both(this.known, proof)
+		this.effects.guarded ||= this.known.guarded
 		this.effects.approved.push(...(proof.approved ?? []))
 		for (const name of proof.callerNames) {
 			this.scope.bindToCaller(name)
@@ -474,7 +483,11 @@ class EffectWalker {
 
 			if (isExit) {
 				if (!this.effects.guarded) {
-					this.effects.earlyExits.push(effects)
+					// What ran before the check stays done.
+					const exit = this.copySoFar(known.callerNames)
+					dropApproved(exit, proof.approved ?? [])
+					append(exit, effects)
+					this.effects.earlyExits.push(exit)
 				}
 			} else {
 				append(this.effects, effects)
@@ -486,6 +499,25 @@ class EffectWalker {
 		}
 
 		return { proof, stop, pays, isCovered }
+	}
+
+	private copySoFar(callerNames: string[]): Effects {
+		const exit = newEffects()
+		append(exit, this.effects)
+		const ids = callerNames.map((name) => this.scope.locals.get(name)?.origin.id)
+		const copy = (origin: Origin): Origin =>
+			origin.id !== undefined && ids.includes(origin.id)
+				? { ...origin, kind: "caller" }
+				: { ...origin }
+
+		exit.writes = exit.writes.map((write) => ({ ...write, keys: write.keys.map(copy) }))
+		exit.transfers = exit.transfers.map((transfer) => ({
+			...transfer,
+			recipient: copy(transfer.recipient),
+			source: copy(transfer.source),
+		}))
+		exit.calls = exit.calls.map((call) => ({ ...call, target: copy(call.target) }))
+		return exit
 	}
 
 	private expression(
@@ -543,7 +575,11 @@ class EffectWalker {
 			}
 
 			if (current.type === "AssemblyLocalDefinition" || current.type === "AssemblyAssignment") {
-				this.assignInAssembly(current.names[0] as ASTNode, current.expression as ASTNode | null)
+				this.assignInAssembly(
+					current.names[0] as ASTNode,
+					current.expression as ASTNode | null,
+					hashesCaller,
+				)
 			}
 
 			if (current.type === "AssemblyCall") {
@@ -559,16 +595,23 @@ class EffectWalker {
 	private assemblyCall(name: string, args: ASTNode[], hashesCaller: boolean): void {
 		this.effects.selfdestruct ||= ["selfdestruct", "suicide"].includes(name)
 
-		if (name === "sstore" && args[1] && !hashesCaller) {
-			const origins = [...callNames(args[1])].flatMap(
-				(used) => this.scope.locals.get(used)?.origin ?? [],
-			)
-			const value = origins.find((origin) => origin.kind === "param") ?? origins[0]
-			this.effects.writes.push({ variable: "", keys: [], operator: "=", value, isDecrease: false })
+		const variable = args[0] ? slotName(args[0]) : ""
+		if (name === "sstore" && args[1] && (variable || !hashesCaller)) {
+			const value = this.originInAssembly(args[1])
+			this.effects.writes.push({ variable, keys: [], operator: "=", value, isDecrease: false })
 		}
 
 		const target = name === "call" ? toExpression(args[1]) : undefined
 		if (target) {
+			const sent = args[2]?.type === "AssemblyCall" ? args[2] : undefined
+			if (sent) {
+				const amount: Origin | undefined =
+					sent.functionName === "selfbalance"
+						? { kind: "unknown", isWholeBalance: true }
+						: this.originInAssembly(sent)
+				const recipient = this.scope.originOf(target)
+				this.effects.transfers.push({ recipient, source: { kind: "self" }, amount })
+			}
 			this.effects.calls.push({
 				kind: "call",
 				target: this.scope.originOf(target),
@@ -578,10 +621,31 @@ class EffectWalker {
 		}
 	}
 
-	private assignInAssembly(target: ASTNode, value: ASTNode | null): void {
-		const initial = value ? toExpression(value) : undefined
-		if (target.type === "Identifier" && initial) {
+	private originInAssembly(value: ASTNode): Origin | undefined {
+		const expression = toExpression(value)
+		const origins = [...callNames(value)].flatMap(
+			(used) => this.scope.locals.get(used)?.origin ?? [],
+		)
+		return expression && origins.length === 0
+			? this.scope.originOf(expression)
+			: (origins.find((origin) => origin.kind === "param") ?? origins[0])
+	}
+
+	private assignInAssembly(target: ASTNode, value: ASTNode | null, hashesCaller: boolean): void {
+		if (target.type !== "Identifier" || !value) {
+			return
+		}
+
+		const initial = toExpression(value)
+		if (initial) {
 			this.scope.assign(target.name, this.scope.originOf(initial), initial)
+		} else if (value.type === "AssemblyCall" && value.functionName === "sload") {
+			this.scope.assign(target.name, { kind: "state", isCallerRecord: hashesCaller })
+		} else if (value.type === "AssemblyCall" && /^(shr|shl|and|or)$/.test(value.functionName)) {
+			const origin = this.originInAssembly(value)
+			if (origin) {
+				this.scope.assign(target.name, origin)
+			}
 		}
 	}
 
@@ -729,6 +793,12 @@ class EffectWalker {
 			this.apply({ guarded: false, callerNames: [owner.name] })
 		}
 
+		// `Require.that(msg.sender == owner, "not owner")`
+		const test = args[0] && unwrapParens(args[0])
+		if (certain && isDiscarded && test?.type === "BinaryOperation" && CHECK_CALL_RE.test(name)) {
+			this.apply(readGuard(test, true, this.scope))
+		}
+
 		// A helper whose result is dropped can only be there to revert.
 		if (certain && isDiscarded && GUARD_HELPER_RE.test(name) && GUARD_HELPER_WORD_RE.test(name)) {
 			this.apply({ guarded: true, callerNames: [] })
@@ -762,7 +832,7 @@ class EffectWalker {
 		// What a call in a branch proves must not reach the code around it.
 		const isolated = !certain || Boolean(this.collected)
 		const given = isolated
-			? bindings.map(({ origin, slot }) => ({ origin: { ...origin }, slot }))
+			? bindings.map((binding) => ({ ...binding, origin: { ...binding.origin } }))
 			: bindings
 		const inner = collectEffects(
 			target.model,
@@ -962,6 +1032,15 @@ function toExpression(node: ASTNode | undefined): ASTNode | undefined {
 		: undefined
 }
 
+/** `owner` in `owner.slot` or `owner_slot`. */
+function slotName(node: ASTNode): string {
+	if (node.type === "AssemblyMemberAccess") {
+		return node.expression.name
+	}
+	const name = node.type === "AssemblyCall" ? node.functionName : ""
+	return name.endsWith("_slot") ? name.slice(0, -"_slot".length) : ""
+}
+
 /** False for `require(msg.value == 0)` and other tests that only pass without a payment. */
 function allowsPayment(test: ASTNode | null, truth: boolean): boolean {
 	if (test?.type !== "BinaryOperation" || !isZeroNumber(unwrapParens(test.right as ASTNode))) {
@@ -982,6 +1061,22 @@ function checksSomething(body: unknown): boolean {
 			node.type === "IfStatement" ||
 			node.type === "InlineAssemblyStatement" ||
 			(node.type === "FunctionCall" && node.expression.type === "Identifier")
+	})
+	return found
+}
+
+/** Whether the code writes anything, or may do so in a helper. */
+export function changesState(body: unknown): boolean {
+	let found = false
+	walkAst(body, ({ node }) => {
+		const isHelper =
+			node.type === "FunctionCall" &&
+			node.expression.type === "Identifier" &&
+			!["require", "assert", "revert"].includes(node.expression.name)
+		found ||=
+			isHelper ||
+			getWriteTargets(node).length > 0 ||
+			(node.type === "AssemblyCall" && ["sstore", "tstore"].includes(node.functionName))
 	})
 	return found
 }

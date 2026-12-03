@@ -49,6 +49,8 @@ export interface Slot {
 interface Local {
 	origin: Origin
 	initial?: ASTNode
+	/** Where the initial value was written, when that is another function. */
+	from?: Scope
 	/** Set when the local is a storage pointer. */
 	slot?: Slot
 	/** Declared without a value, so it starts as zero or false. */
@@ -59,6 +61,9 @@ interface Local {
 export interface Binding {
 	origin: Origin
 	slot?: Slot
+	/** The argument, and the code it is written in. */
+	initial?: ASTNode
+	from?: Scope
 }
 
 const UNKNOWN: Origin = { kind: "unknown" }
@@ -114,7 +119,7 @@ export class Scope {
 				}
 				const given = bound ? (bound[index] ?? { origin: UNKNOWN }) : own
 				scope.locals.set(parameter.name, {
-					origin: given.origin,
+					...given,
 					slot: parameter.isStorage ? (given.slot ?? { variable: "", keys: [] }) : undefined,
 				})
 			}
@@ -288,8 +293,8 @@ export class Scope {
 				return this.originOfPart(current)
 			case "BinaryOperation":
 				return this.originOfArithmetic(current.operator, [
-					current.left as ASTNode,
-					current.right as ASTNode,
+					this.originOf(current.left as ASTNode),
+					this.originOf(current.right as ASTNode),
 				])
 			case "FunctionCall":
 				return this.originOfCall(current)
@@ -361,7 +366,10 @@ export class Scope {
 			/^[A-Z]/.test(inner.name) &&
 			!this.locals.has(inner.name)
 		) {
-			const isZero = /^(none|null|unknown|zero|empty|default)$/i.test(node.memberName)
+			const first = this.model?.firstOfEnum(inner.name)
+			const isZero = first
+				? first === node.memberName
+				: /^(none|null|unknown|zero|empty|default)$/i.test(node.memberName)
 			return { kind: "constant", isZero }
 		}
 
@@ -381,12 +389,11 @@ export class Scope {
 			: UNKNOWN
 	}
 
-	private originOfArithmetic(operator: string, sides: ASTNode[]): Origin {
+	private originOfArithmetic(operator: string, origins: Origin[]): Origin {
 		if (!ARITHMETIC.includes(operator)) {
 			return UNKNOWN
 		}
 
-		const origins = sides.map((side) => this.originOf(side))
 		if (origins.every((origin) => origin.kind === "constant")) {
 			return { kind: "constant" }
 		}
@@ -415,8 +422,11 @@ export class Scope {
 			(callee.type === "Identifier" &&
 				(["address", "payable"].includes(callee.name) || /^[A-Z]/.test(callee.name)))
 
+		// Worked out once: each argument may be a long chain of calls.
+		const origins = args.map((argument) => this.originOf(argument))
+
 		if (isType && args.length === 1) {
-			const origin = this.originOf(args[0])
+			const [origin] = origins
 			const toAddress =
 				callee.type === "ElementaryTypeName"
 					? callee.name.startsWith("address")
@@ -425,14 +435,12 @@ export class Scope {
 		}
 
 		// A struct built from what the caller passed.
-		if (isType && args.some((argument) => this.originOf(argument).kind === "param")) {
-			const isForCaller = args.some((argument) => isAccount(this.originOf(argument)))
-			return { kind: "param", isForCaller }
+		if (isType && origins.some((origin) => origin.kind === "param")) {
+			return { kind: "param", isForCaller: origins.some(isAccount) }
 		}
 
 		if (SIGNER_CALL_RE.test(name)) {
-			const madeOf = idsOf(args.map((argument) => this.originOf(argument)))
-			return { kind: "call", isAddress: true, isSigner: true, madeOf }
+			return { kind: "call", isAddress: true, isSigner: true, madeOf: idsOf(origins) }
 		}
 
 		// `fee.toUint96()`
@@ -443,10 +451,12 @@ export class Scope {
 		// `x.add(y)` of a math library
 		const operator = { add: "+", sub: "-", mul: "*", div: "/" }[name]
 		if (operator && callee.type === "MemberAccess" && args.length > 0) {
-			return this.originOfArithmetic(operator, [callee.expression as ASTNode, args[0]])
+			return this.originOfArithmetic(operator, [
+				this.originOf(callee.expression as ASTNode),
+				origins[0],
+			])
 		}
 
-		const origins = args.map((argument) => this.originOf(argument))
 		const isForCaller = origins.some(isAccount)
 		const madeOf = idsOf(origins)
 
@@ -464,7 +474,7 @@ export class Scope {
 			return { kind: "call", isWholeBalance: true }
 		}
 
-		const returned = this.returnedBy(node)
+		const returned = this.returnedBy(node, origins)
 		const origin = returned?.scope.originOf(returned.expression)
 		const isKnown =
 			origin && (isAccount(origin) || ["state", "constant", "param"].includes(origin.kind))
@@ -474,7 +484,10 @@ export class Scope {
 	}
 
 	/** The code a call runs, with what its parameters receive. */
-	resolve(node: FunctionCall): { target: CallTarget; bindings: Binding[] } | undefined {
+	resolve(
+		node: FunctionCall,
+		origins?: Origin[],
+	): { target: CallTarget; bindings: Binding[] } | undefined {
 		if (!this.model || !this.contract) {
 			return undefined
 		}
@@ -508,24 +521,32 @@ export class Scope {
 
 		return {
 			target,
-			bindings: ordered.map((argument) =>
-				argument
-					? { origin: this.originOf(argument), slot: this.slotOf(argument) }
-					: { origin: UNKNOWN },
-			),
+			bindings: ordered.map((argument, index) => {
+				if (!argument) {
+					return { origin: UNKNOWN }
+				}
+				const isStorage = target.fn.parameters[index]?.isStorage
+				return {
+					origin: origins?.[args.indexOf(argument)] ?? this.originOf(argument),
+					slot: isStorage ? this.slotOf(argument) : undefined,
+					initial: argument,
+					from: this,
+				}
+			}),
 		}
 	}
 
 	/** The result of a helper that only prepares local variables and then returns a value. */
 	returnedBy(
 		node: FunctionCall,
+		origins?: Origin[],
 	): { expression: ASTNode; scope: Scope; target: CallTarget } | undefined {
 		if (this.depth >= MAX_HELPER_DEPTH || this.budget.left <= 0) {
 			return undefined
 		}
 		this.budget.left -= 1
 
-		const call = this.resolve(node)
+		const call = this.resolve(node, origins)
 		const statements = (call?.target.fn.node.body?.statements ?? []) as ASTNode[]
 		if (!call || statements.length === 0) {
 			return undefined

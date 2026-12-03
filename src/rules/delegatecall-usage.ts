@@ -34,7 +34,10 @@ export const delegatecallUsageRule: RuleDefinition = {
 
 				if (call?.kind === "delegatecall") {
 					called = scope.originOf(call.target)
-				} else if (node.type === "AssemblyCall" && node.functionName === "delegatecall") {
+				} else if (
+					node.type === "AssemblyCall" &&
+					["delegatecall", "callcode"].includes(node.functionName)
+				) {
 					const address = node.arguments[1] as ASTNode | undefined
 					const name =
 						address?.type === "AssemblyCall" && address.arguments.length === 0

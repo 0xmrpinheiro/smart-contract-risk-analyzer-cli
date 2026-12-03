@@ -12,6 +12,8 @@ export interface ContractModel {
 	findLibrary(name: string): ContractModel | undefined
 	/** Finds a function outside contracts that this contract's file can see. */
 	findFreeFunction(name: string, argumentCount: number): FunctionMetadata | undefined
+	/** The first value of an enum, which is also what unset entries hold. */
+	firstOfEnum(name: string): string | undefined
 	/** Libraries whose functions can be called on values. */
 	usedLibraries: string[]
 }
@@ -202,6 +204,13 @@ export function buildContractModels(parsedFiles: ParsedSource[]): ContractModels
 					)
 				)
 			},
+			firstOfEnum(name) {
+				const file = owner.get(contract)
+				const inside = lineage.map(({ node }) => findEnum(node.subNodes, name)).find(Boolean)
+				return (
+					inside ?? (file && lookup(file, name, (source) => findEnum(source.ast.children, name)))
+				)
+			},
 			usedLibraries: [
 				...new Set([
 					...lineage.flatMap((item) => item.usedLibraries),
@@ -212,6 +221,13 @@ export function buildContractModels(parsedFiles: ParsedSource[]): ContractModels
 	}
 
 	return models
+}
+
+function findEnum(nodes: unknown[], name: string): string | undefined {
+	const found = (nodes as ASTNode[]).find(
+		(node) => node.type === "EnumDefinition" && node.name === name,
+	)
+	return found?.type === "EnumDefinition" ? found.members[0]?.name : undefined
 }
 
 /** Merges base orders so that every contract comes before its own bases (C3). */

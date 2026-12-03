@@ -192,12 +192,15 @@ anything about the code, or replace a professional review.
 Some rules rely on names, because source code alone does not say who is trusted:
 
 - When the code of a modifier or a base contract is missing, names such as `onlyOwner`
-  or `_checkRole` count as access checks.
+  or `_checkRole` count as access checks. The names `nonReentrant` and `onlyInitializing`
+  count even when the code is there, as long as it does something.
 - Names such as `owner`, `balances` or `allowance` help decide how serious a finding is.
 - A list that anyone can join still counts as a check.
 - Inherited code, internal helpers, libraries and simple assembly are followed, but only to
-  a limited depth. Code beyond that gives a low-confidence finding.
+  a limited depth. Code beyond that may be missed or reported by mistake.
 - Payouts to a fixed stored address are not reported, even when anyone can start them.
+- When the caller pays something, the analyzer does not compare it with what the caller
+  gets. Paying 1 wei for the whole balance is not reported.
 
 The cases in [test/cases](test/cases/README.md) show what is reported today. Those marked
 `gap` are known mistakes.

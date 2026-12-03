@@ -27,7 +27,8 @@ export const unboundedStorageLoopRule: RuleDefinition = {
 			const scope = scopeOf(target)
 
 			walkFunction(target, ({ node }) => {
-				if (findLimits(node).some((limit) => isStored(limit, node, scope))) {
+				const limits = isBounded(getLoopCondition(node), node, scope) ? [] : findLimits(node)
+				if (limits.some((limit) => isStored(limit, node, scope))) {
 					findings.push(
 						createFinding(target.file, unboundedStorageLoopRule, node, {
 							...findingTarget(target),
@@ -52,6 +53,37 @@ function getLoopCondition(node: ASTNode): ASTNode | undefined {
 	return node.type === "WhileStatement" || node.type === "DoWhileStatement"
 		? (node.condition as ASTNode)
 		: undefined
+}
+
+/** `i < list.length && i < 10`, or `&& gasleft() > 50000` */
+function isBounded(condition: ASTNode | undefined, loop: ASTNode, scope: Scope): boolean {
+	const node = condition && unwrapParens(condition)
+	if (node?.type !== "BinaryOperation" || node.operator !== "&&") {
+		return false
+	}
+
+	return [node.left, node.right].some((part) => {
+		const side = unwrapParens(part as ASTNode)
+		if (isBounded(side, loop, scope)) {
+			return true
+		}
+		if (side.type !== "BinaryOperation" || !/^[<>]=?$/.test(side.operator)) {
+			return false
+		}
+		const isLess = side.operator.startsWith("<")
+		const counter = unwrapParens((isLess ? side.left : side.right) as ASTNode)
+		const limit = (isLess ? side.right : side.left) as ASTNode
+		const isCounter = counter.type === "Identifier" && counter.name === counterOf(loop)
+		const isFixed = ["constant", "param"].includes(scope.originOf(limit).kind)
+		return getCallName(unwrapParens(limit)) === "gasleft" || (isCounter && isFixed)
+	})
+}
+
+function counterOf(loop: ASTNode): string | undefined {
+	const first = loop.type === "ForStatement" ? (loop.initExpression as ASTNode | null) : null
+	const variable =
+		first?.type === "VariableDeclarationStatement" ? (first.variables[0] as ASTNode | null) : null
+	return variable?.type === "VariableDeclaration" ? (variable.name ?? undefined) : undefined
 }
 
 function findLimits(loop: ASTNode): ASTNode[] {

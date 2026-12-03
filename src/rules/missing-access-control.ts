@@ -8,6 +8,7 @@ import {
 	getFunctionTargets,
 	isExternallyReachable,
 	isMutableFunction,
+	viewsOf,
 } from "./helpers"
 
 const SENSITIVE_STATE_RE =
@@ -53,9 +54,13 @@ export const missingAccessControlRule: RuleDefinition = {
 				continue
 			}
 
-			const effects = effectsOf(target.model, target.contract, target.fn)
-			const problem = [...(effects.guarded ? [] : [effects]), ...effects.earlyExits]
-				.flatMap((path) => findProblems(target, path))
+			const problem = viewsOf(target)
+				.flatMap((view) => {
+					const effects = effectsOf(view.model, view.contract, view.fn)
+					return [...(effects.guarded ? [] : [effects]), ...effects.earlyExits]
+						.flatMap((path) => findProblems(view, path))
+						.map((found) => ({ ...found, label: view.label }))
+				})
 				.sort((left, right) => Number(isHint(left)) - Number(isHint(right)))
 				.at(0)
 
@@ -63,7 +68,7 @@ export const missingAccessControlRule: RuleDefinition = {
 				findings.push(
 					createFinding(target.file, missingAccessControlRule, target.fn.node, {
 						...findingTarget(target),
-						message: `Function ${target.label} ${problem.reason}, and no access check was found.`,
+						message: `Function ${problem.label} ${problem.reason}, and no access check was found.`,
 						severity: problem.severity,
 						confidence: problem.confidence,
 						span: signatureSpan(target.file.content, target.fn.node),
@@ -200,7 +205,9 @@ function isRecordedFor(recipient: Origin, effects: Effects): boolean {
 		recipient.id !== undefined &&
 		effects.writes.some((write) => write.keys.some((key) => key.id === recipient.id)) &&
 		!effects.transfers.some(
-			(transfer) => transfer.recipient.id === recipient.id && transfer.amount?.kind === "param",
+			(transfer) =>
+				transfer.recipient.id === recipient.id &&
+				(transfer.amount?.kind === "param" || transfer.amount?.isWholeBalance),
 		)
 	)
 }
@@ -239,7 +246,9 @@ function rateWrite(write: WriteEffect, effects: Effects): Omit<Problem, "reason"
 
 	const isTrue = value?.kind === "constant" && !value.isZero
 	if (keys.some(isAccount)) {
-		const isSelfGrant = isSet && keys.length === 1 && isList && (isChosen || isTrue)
+		// `operatorOf[msg.sender] = operator` names someone else, for the caller's own things.
+		const isGrant = isTrue || (isChosen && !value?.isAddress)
+		const isSelfGrant = isSet && keys.length === 1 && isList && isGrant
 		const isAdded = operator === "+=" ? isChosen : isSet && (isChosen || value?.includesParam)
 		const isSelfCredit =
 			isAdded && !write.isDecrease && keys.length === 1 && CREDIT_STATE_RE.test(name)

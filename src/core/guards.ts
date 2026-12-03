@@ -12,6 +12,8 @@ export interface Proof {
 	approved?: string[]
 	/** Stored variables that still are zero, false or empty. */
 	empty?: string[]
+	/** Names that equal something stored, such as `from` in `ownerOf[id] == from`. */
+	stored?: string[]
 }
 
 export const NO_PROOF: Proof = { guarded: false, callerNames: [] }
@@ -31,9 +33,13 @@ const VALUE_CHECK_RE = /^_*verify\w*(Fee|Amount|Price|Limit|Max|Min|Param|Input|
 
 /** Both hold. */
 export function both(left: Proof, right: Proof): Proof {
+	const callerNames = [...left.callerNames, ...right.callerNames]
+	const stored = [...(left.stored ?? []), ...(right.stored ?? [])]
 	return {
-		guarded: left.guarded || right.guarded,
-		callerNames: [...left.callerNames, ...right.callerNames],
+		// The stored owner agreed.
+		guarded: left.guarded || right.guarded || callerNames.some((name) => stored.includes(name)),
+		callerNames,
+		stored,
 		approved: [...(left.approved ?? []), ...(right.approved ?? [])],
 		empty: [...(left.empty ?? []), ...(right.empty ?? [])],
 	}
@@ -94,9 +100,11 @@ export function readGuard(
 	}
 
 	if (node.type === "Identifier") {
-		const initial = scope.locals.get(node.name)?.initial
+		const { initial, from } = scope.locals.get(node.name) ?? {}
 		if (initial) {
-			return readGuard(initial, truth, scope, fuel)
+			const proof = readGuard(initial, truth, from ?? scope, fuel)
+			// Names of another function mean something else here.
+			return from ? { ...NO_PROOF, guarded: proof.guarded } : proof
 		}
 	}
 
@@ -144,8 +152,8 @@ function approvedBy(node: ASTNode, scope: Scope, depth = 0): Proof {
 	}
 
 	if (current.type === "Identifier" && depth < 4) {
-		const initial = scope.locals.get(current.name)?.initial
-		return initial ? approvedBy(initial, scope, depth + 1) : NO_PROOF
+		const { initial, from } = scope.locals.get(current.name) ?? {}
+		return initial ? approvedBy(initial, from ?? scope, depth + 1) : NO_PROOF
 	}
 
 	// `operation.ready` of a stored struct
@@ -169,9 +177,17 @@ function readEquality(
 	fuel: { left: number },
 ): Proof {
 	const sides = [unwrapParens(left), unwrapParens(right)]
+	const stored: string[] = []
 
 	for (const [side, other] of [sides, [sides[1], sides[0]]]) {
 		const account = scope.originOf(side)
+		const path = pathOf(side)
+		if (equal && path && account.kind === "param" && scope.originOf(other).kind === "state") {
+			stored.push(path)
+		}
+		if (equal && isStoredHash(side, scope) && isComputedHash(other, scope)) {
+			return GUARDED
+		}
 		if (equal && isAccount(account)) {
 			const proof = readOperand(other, scope)
 			// A signer that the caller names freely approves nothing.
@@ -205,7 +221,28 @@ function readEquality(
 		}
 	}
 
-	return NO_PROOF
+	return { ...NO_PROOF, stored }
+}
+
+/** A `bytes32` that the contract keeps, such as a Merkle root. */
+function isStoredHash(node: ASTNode, scope: Scope): boolean {
+	const slot = scope.slotOf(node)
+	let type = slot && scope.model?.stateVariables.get(slot.variable)?.typeName
+	while (type?.type === "Mapping") {
+		type = type.valueType as ASTNode
+	}
+	return (
+		type?.type === "ElementaryTypeName" && type.name === "bytes32" && !slot?.keys.some(isAccount)
+	)
+}
+
+function isComputedHash(node: ASTNode, scope: Scope): boolean {
+	const origin = scope.originOf(node)
+	const name = getCallName(node) ?? ""
+	return node.type === "FunctionCall"
+		? /keccak|sha256|hash|root|proof|merkle|leaf/i.test(name)
+		: node.type === "Identifier" &&
+				(origin.kind === "unknown" || (origin.kind === "param" && origin.madeOf !== undefined))
 }
 
 /** Whether the value, or the struct it is part of, went into the hash. */
@@ -394,8 +431,8 @@ function callerLookup(expression: ASTNode, scope: Scope, depth = 0): string | un
 	}
 
 	if (node.type === "Identifier") {
-		const initial = scope.locals.get(node.name)?.initial
-		return initial && callerLookup(initial, scope, depth + 1)
+		const { initial, from } = scope.locals.get(node.name) ?? {}
+		return initial && callerLookup(initial, from ?? scope, depth + 1)
 	}
 
 	// `roles[msg.sender] & 2`
@@ -428,6 +465,16 @@ function readOperand(expression: ASTNode, scope: Scope): Proof {
 	if (origin.kind === "param") {
 		const path = pathOf(node)
 		return { guarded: false, callerNames: path ? [path] : [] }
+	}
+
+	// `registry.owner()` of a registry that the caller chose: the caller owns that registry.
+	const callee = node.type === "FunctionCall" ? unwrapCallee(node.expression as ASTNode) : undefined
+	if (origin.kind === "call" && !origin.isSigner && callee?.type === "MemberAccess") {
+		const receiver = callee.expression as ASTNode
+		if (scope.originOf(receiver).kind === "param") {
+			const path = innerPath(receiver)
+			return { guarded: false, callerNames: path ? [path] : [] }
+		}
 	}
 
 	// Nobody can call from address(0), and anyone can sign.

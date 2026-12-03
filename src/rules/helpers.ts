@@ -1,8 +1,14 @@
 import type { ASTNode } from "../core/ast"
 import { walkAst } from "../core/ast"
-import type { CallTarget, ContractModel, ContractModels } from "../core/contract-model"
+import {
+	type CallTarget,
+	type ContractModel,
+	type ContractModels,
+	resolveModifier,
+} from "../core/contract-model"
 import { type Effects, effectsOf } from "../core/effects"
 import { Scope } from "../core/scope"
+import { getCallName } from "../core/syntax"
 import type {
 	AnalysisContext,
 	ContractMetadata,
@@ -72,7 +78,20 @@ export function walkFunction(target: FunctionTarget, visitor: Parameters<typeof 
 /** A scope that knows every local variable of the function. */
 export function scopeOf(target: FunctionTarget): Scope {
 	const scope = Scope.forFunction(target.model, target.contract, target.fn)
-	walkFunction(target, ({ node }) => scope.declare(node))
+	walkFunction(target, ({ node }) => {
+		scope.declare(node)
+		// `uint256 n; n = users.length;`
+		if (
+			node.type === "BinaryOperation" &&
+			node.operator === "=" &&
+			node.left.type === "Identifier"
+		) {
+			const { name } = node.left
+			if (scope.locals.get(name)?.startsEmpty) {
+				scope.assign(name, scope.originOf(node.right as ASTNode), node.right as ASTNode)
+			}
+		}
+	})
 	return scope
 }
 
@@ -95,6 +114,152 @@ export function isComparison(node: ASTNode): boolean {
 	return (
 		node.type === "BinaryOperation" && ["==", "!=", "<", ">", "<=", ">="].includes(node.operator)
 	)
+}
+
+/**
+ * The function as its own contract runs it, and as contracts run it that inherit it and change
+ * something it uses.
+ */
+export function viewsOf(target: FunctionTarget): FunctionTarget[] {
+	const { model, contract, fn, models } = target
+	if (!model || !contract || contract.kind === "library") {
+		return [target]
+	}
+
+	const { heirs, shared } = findHeirs(models)
+	if (shared.size === 0) {
+		return [target]
+	}
+	const used = [...namesUsedBy({ fn, contract, model })].filter((name) => shared.has(name))
+	if (used.length === 0) {
+		return [target]
+	}
+
+	const views = (heirs.get(contract) ?? [])
+		.filter((heir) => {
+			const newer = heir.lineage.slice(0, heir.lineage.indexOf(contract))
+			const isReplaced = newer.some((item) =>
+				item.functions.some(
+					(other) => other.name === fn.name && other.parameters.length === fn.parameters.length,
+				),
+			)
+			return (
+				!isReplaced &&
+				newer.some((item) => item.functions.some((other) => used.includes(other.name)))
+			)
+		})
+		.slice(0, MAX_HEIRS)
+		.map((heir) => ({
+			...target,
+			model: heir,
+			label: `${target.label} (inherited by ${heir.contract.name})`,
+		}))
+
+	// An unfinished contract cannot be used on its own.
+	const isUnfinished =
+		contract.kind === "abstract" &&
+		used.some((name) => {
+			const written = model.lineage.flatMap((item) =>
+				item.functions.filter((other) => other.name === name),
+			)
+			return written.length > 0 && written.every((other) => !other.node.body)
+		})
+	return isUnfinished && views.length > 0 ? views : [target, ...views]
+}
+
+const MAX_HEIRS = 20
+
+interface Heirs {
+	/** The contracts that inherit from each contract. */
+	heirs: Map<ContractMetadata, ContractModel[]>
+	/** Names of functions that several contracts declare. */
+	shared: Set<string>
+}
+
+const heirCache = new WeakMap<ContractModels, Heirs>()
+
+function findHeirs(models: ContractModels): Heirs {
+	const known = heirCache.get(models)
+	if (known) {
+		return known
+	}
+
+	const heirs = new Map<ContractMetadata, ContractModel[]>()
+	const seen = new Set<string>()
+	const shared = new Set<string>()
+
+	for (const [contract, model] of models) {
+		for (const name of new Set(contract.functions.map((fn) => fn.name))) {
+			;(seen.has(name) ? shared : seen).add(name)
+		}
+		for (const base of model.lineage.slice(1)) {
+			const list = heirs.get(base) ?? []
+			list.push(model)
+			heirs.set(base, list)
+		}
+	}
+
+	const found = { heirs, shared }
+	heirCache.set(models, found)
+	return found
+}
+
+interface Uses {
+	names: Set<string>
+	callees: CallTarget[]
+}
+
+// The same function may use other code in a contract that inherits it.
+const usesCache = new WeakMap<ContractModel, Map<FunctionMetadata, Uses>>()
+
+/** Functions and modifiers that a function uses, directly or through others. */
+function namesUsedBy(target: CallTarget): Set<string> {
+	const names = new Set<string>()
+	const queue = [target]
+	const seen = new Set([target.fn])
+
+	for (const current of queue) {
+		const uses = usesOf(current)
+		for (const name of uses.names) {
+			names.add(name)
+		}
+		for (const callee of uses.callees) {
+			if (!seen.has(callee.fn)) {
+				seen.add(callee.fn)
+				queue.push(callee)
+			}
+		}
+	}
+
+	return names
+}
+
+function usesOf(target: CallTarget): Uses {
+	const { fn, contract, model } = target
+	const cache = usesCache.get(model) ?? new Map<FunctionMetadata, Uses>()
+	usesCache.set(model, cache)
+	const known = cache.get(fn)
+	if (known) {
+		return known
+	}
+
+	const names = new Set<string>()
+	const addCalls = (body: unknown): void =>
+		walkAst(body, ({ node }) => {
+			const name = node.type === "FunctionCall" ? getCallName(node) : undefined
+			if (name) {
+				names.add(name)
+			}
+		})
+	addCalls(fn.node.body)
+	for (const { name } of fn.modifiers) {
+		names.add(name)
+		addCalls(resolveModifier(model, name)?.fn.node.body)
+	}
+
+	const uses = { names, callees: findCallees({ fn, contract, model }) }
+	cache.set(fn, uses)
+	return uses
 }
 
 /** What outside callers can reach in this function, directly or through the functions that use it. */

@@ -1,11 +1,11 @@
 import { createFinding } from "../core/analyzer"
 import { type ASTNode, unwrapParens, walkAst } from "../core/ast"
 import { type CallTarget, type ContractModel, resolveModifier } from "../core/contract-model"
-import { findStop } from "../core/effects"
+import { changesState, findStop } from "../core/effects"
 import { Scope } from "../core/scope"
 import { getLowLevelCall, getWriteTargets } from "../core/syntax"
 import type { Finding, FunctionMetadata, RuleDefinition } from "../core/types"
-import { type FunctionTarget, findingTarget, getFunctionTargets } from "./helpers"
+import { type FunctionTarget, findingTarget, getFunctionTargets, viewsOf } from "./helpers"
 
 const REENTRANCY_GUARD_RE = /no(n|_)*reentran|reentrancy_?(guard|lock)|^_*(mutex|lock|locked)$/i
 
@@ -25,13 +25,15 @@ export const externalCallBeforeStateUpdateRule: RuleDefinition = {
 		const findings: Finding[] = []
 
 		for (const target of getFunctionTargets(context)) {
-			const risky = isProtected(target) ? undefined : findRiskyCall(target)
+			const found = viewsOf(target)
+				.map((view) => ({ view, risky: isProtected(view) ? undefined : findRiskyCall(view) }))
+				.find(({ risky }) => risky)
 
-			if (risky) {
+			if (found?.risky) {
 				findings.push(
-					createFinding(target.file, externalCallBeforeStateUpdateRule, risky, {
+					createFinding(target.file, externalCallBeforeStateUpdateRule, found.risky, {
 						...findingTarget(target),
-						message: `Function ${target.label} makes a low-level call before it updates stored state.`,
+						message: `Function ${found.view.label} makes a low-level call before it updates stored state.`,
 					}),
 				)
 			}
@@ -48,10 +50,13 @@ function isProtected({ fn, model, contract }: FunctionTarget): boolean {
 	}
 
 	return modifiersOf(fn, model).some(({ name, target }) => {
-		return (
-			REENTRANCY_GUARD_RE.test(name) || (target && isLock(target.fn.node.body, scopeOf(target)))
-		)
+		return isNamedLock(name, target) || (target && isLock(target.fn.node.body, scopeOf(target)))
 	})
+}
+
+/** A lock by its name. When its code is known, it has to set something. */
+function isNamedLock(name: string, target: CallTarget | undefined): boolean {
+	return REENTRANCY_GUARD_RE.test(name) && (!target || changesState(target.fn.node.body))
 }
 
 function modifiersOf(
@@ -71,6 +76,7 @@ function isLock(root: unknown, rootScope: Scope): boolean {
 	const before = new Map<string, string>()
 	const after = new Map<string, string>()
 	let called = false
+	let left = 200
 
 	const scan = (body: unknown, scope: Scope, depth: number): void => {
 		walkAst(body, ({ node }) => {
@@ -92,10 +98,11 @@ function isLock(root: unknown, rootScope: Scope): boolean {
 
 			// `_before(); _; _after();`
 			const helper =
-				node.type === "FunctionCall" && node.arguments.length === 0 && depth < 3
+				node.type === "FunctionCall" && node.arguments.length === 0 && depth < 3 && left > 0
 					? scope.resolve(node)?.target
 					: undefined
 			if (helper) {
+				left -= 1
 				scan(helper.fn.node.body, scopeOf(helper), depth + 1)
 			}
 		})
@@ -347,12 +354,21 @@ interface Summary {
 	callees: CallTarget[]
 }
 
-const ownSummaries = new WeakMap<FunctionMetadata, Summary>()
-const fullSummaries = new WeakMap<FunctionMetadata, Summary>()
+type Summaries = WeakMap<object, Map<FunctionMetadata, Summary>>
+
+// The same function may use other code in a contract that inherits it.
+const ownSummaries: Summaries = new WeakMap()
+const fullSummaries: Summaries = new WeakMap()
+
+function summariesOf(all: Summaries, { model }: CallTarget): Map<FunctionMetadata, Summary> {
+	const known = all.get(model) ?? new Map<FunctionMetadata, Summary>()
+	all.set(model, known)
+	return known
+}
 
 /** Whether a helper function, with everything it uses, makes a low-level call or changes state. */
 function summarize(target: CallTarget): Summary {
-	const known = fullSummaries.get(target.fn)
+	const known = summariesOf(fullSummaries, target).get(target.fn)
 	if (known) {
 		return known
 	}
@@ -373,20 +389,20 @@ function summarize(target: CallTarget): Summary {
 		}
 	}
 
-	fullSummaries.set(target.fn, full)
+	summariesOf(fullSummaries, target).set(target.fn, full)
 	return full
 }
 
 /** Locked code, and token transfers written as a library. */
-function isHarmless({ fn, contract }: CallTarget): boolean {
+function isHarmless({ fn, contract, model }: CallTarget): boolean {
 	return (
-		fn.modifiers.some(({ name }) => REENTRANCY_GUARD_RE.test(name)) ||
+		modifiersOf(fn, model).some(({ name, target }) => isNamedLock(name, target)) ||
 		((contract?.kind === "library" || fn.kind === "free") && TOKEN_CALL_RE.test(fn.name))
 	)
 }
 
 function summarizeOwn(target: CallTarget): Summary {
-	const known = ownSummaries.get(target.fn)
+	const known = summariesOf(ownSummaries, target).get(target.fn)
 	if (known) {
 		return known
 	}
@@ -405,6 +421,6 @@ function summarizeOwn(target: CallTarget): Summary {
 		}
 	})
 
-	ownSummaries.set(target.fn, summary)
+	summariesOf(ownSummaries, target).set(target.fn, summary)
 	return summary
 }

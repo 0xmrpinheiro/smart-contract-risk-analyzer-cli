@@ -83,8 +83,10 @@ function describeFirstResult(
 	}
 
 	const isLocal = target.fn.locals.has(name)
+	const isInLoop = ancestors.some((node) => /^(For|While|DoWhile)Statement$/.test(node.type))
 	return isLocal &&
-		(!isRead(target.fn.node.body, name) || isOverwritten(name, assignment, ancestors))
+		(!isRead(target.fn.node.body, name, isInLoop ? undefined : assignment) ||
+			isOverwritten(name, assignment, ancestors))
 		? `stores the result of a low-level call in ${name} but never checks it.`
 		: undefined
 }
@@ -188,15 +190,18 @@ function typeOf(target: FunctionTarget, expression: ASTNode): ASTNode | undefine
 	return undefined
 }
 
-function isRead(root: unknown, name: string): boolean {
+/** Whether anything reads the name, only counting what follows a statement if one is given. */
+function isRead(root: unknown, name: string, after?: ASTNode): boolean {
 	let read = false
+	let counts = after === undefined
 
 	walkAst(root, ({ node, parent, ancestors }) => {
+		counts ||= node === after
 		const isName =
 			(node.type === "Identifier" && node.name === name) ||
 			(node.type === "AssemblyCall" && node.functionName === name)
 
-		if (!isName || parent?.type === "ExpressionStatement") {
+		if (!counts || !isName || parent?.type === "ExpressionStatement") {
 			return
 		}
 
