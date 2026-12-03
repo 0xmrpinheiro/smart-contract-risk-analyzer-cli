@@ -16,6 +16,8 @@
   "complete": true,
   "warnings": [],
   "suppressed": 0,
+  "excludedFiles": 0,
+  "disabledRules": [],
   "summary": {
     "total": 13,
     "critical": 1,
