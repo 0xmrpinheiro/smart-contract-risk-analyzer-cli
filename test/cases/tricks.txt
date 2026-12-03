@@ -121,7 +121,7 @@ contract N { mapping(uint256 => address) public ownerOf; mapping(uint256 => addr
 pragma solidity ^0.8.0;
 contract S { mapping(uint256 => uint256) public prices; mapping(uint256 => address) public buyer; function setPrice(uint256 id, uint256 p) external { prices[id] = p; } function buy(uint256 id) external payable { require(msg.value == prices[id]); buyer[id] = msg.sender; } }
 
-=== P27 processProof |  | gap
+=== P27 processProof |
 pragma solidity ^0.8.0;
 interface IERC20 { function transfer(address,uint256) external returns(bool); }
 library MP { function processProof(bytes32[] calldata p, bytes32 l) internal pure returns (bytes32) { bytes32 h = l; for (uint256 i; i < p.length; i++) h = keccak256(abi.encode(h, p[i])); return h; } }
@@ -347,11 +347,11 @@ contract C { mapping(address => bool) adm; mapping(address => uint256) lvl; uint
 pragma solidity ^0.8.0;
 contract C { address owner = msg.sender; uint256 public fee; function _ensure(bool ok) private pure { require(ok, "no"); } function setFee(uint256 f) external { _ensure(msg.sender == owner); fee = f; } }
 
-=== K62 ext merkle multi |  | gap
+=== K62 ext merkle multi |
 pragma solidity ^0.8.0;
 contract C { bytes32 immutable root; mapping(address => uint256) public bal; constructor(bytes32 r) { root = r; } function claim(address to, uint256 a, bytes32[] calldata p) external { require(bal[to] == 0); bytes32 h = keccak256(abi.encode(to, a)); for (uint256 i; i < p.length; i++) { h = keccak256(abi.encode(h, p[i])); } require(h == root); bal[to] = a; } }
 
-=== K63 merkle one step |  | gap
+=== K63 merkle one step |
 pragma solidity ^0.8.0;
 contract C { bytes32 immutable root; mapping(address => uint256) public bal; constructor(bytes32 r) { root = r; } function claim(address to, uint256 a) external { require(bal[to] == 0); bytes32 h = keccak256(abi.encode(to, a)); require(h == root); bal[to] = a; } }
 

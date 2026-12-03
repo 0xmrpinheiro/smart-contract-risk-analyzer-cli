@@ -135,21 +135,24 @@ export function viewsOf(target: FunctionTarget): FunctionTarget[] {
 		return [target]
 	}
 
-	const views = (heirs.get(contract) ?? [])
-		.filter((heir) => {
-			const newer = heir.lineage.slice(0, heir.lineage.indexOf(contract))
-			const isReplaced = newer.some((item) =>
-				item.functions.some(
-					(other) => other.name === fn.name && other.parameters.length === fn.parameters.length,
-				),
-			)
-			return (
-				!isReplaced &&
-				newer.some((item) => item.functions.some((other) => used.includes(other.name)))
-			)
-		})
+	const changes = (heirs.get(contract) ?? []).flatMap((heir) => {
+		const newer = heir.lineage
+			.slice(0, heir.lineage.indexOf(contract))
+			.flatMap((item) => item.functions)
+		const isReplaced = newer.some(
+			(other) => other.name === fn.name && other.parameters.length === fn.parameters.length,
+		)
+		const changed = newer.filter((other) => used.includes(other.name))
+		return isReplaced || changed.length === 0 ? [] : [{ heir, changed }]
+	})
+	// Contracts that share the same changes behave the same. The shortest code checks the least.
+	const different = new Map(changes.map((change) => [change.changed.map(idOf).join(), change]))
+	const size = ({ changed }: { changed: FunctionMetadata[] }): number =>
+		changed.reduce((sum, { node }) => sum + ((node.range?.[1] ?? 0) - (node.range?.[0] ?? 0)), 0)
+	const views = [...different.values()]
+		.sort((left, right) => size(left) - size(right))
 		.slice(0, MAX_HEIRS)
-		.map((heir) => ({
+		.map(({ heir }) => ({
 			...target,
 			model: heir,
 			label: `${target.label} (inherited by ${heir.contract.name})`,
@@ -168,6 +171,15 @@ export function viewsOf(target: FunctionTarget): FunctionTarget[] {
 }
 
 const MAX_HEIRS = 20
+
+const functionIds = new WeakMap<FunctionMetadata, number>()
+let lastFunctionId = 0
+
+function idOf(fn: FunctionMetadata): number {
+	const id = functionIds.get(fn) ?? ++lastFunctionId
+	functionIds.set(fn, id)
+	return id
+}
 
 interface Heirs {
 	/** The contracts that inherit from each contract. */

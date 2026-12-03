@@ -247,7 +247,8 @@ function rateWrite(write: WriteEffect, effects: Effects): Omit<Problem, "reason"
 	const isTrue = value?.kind === "constant" && !value.isZero
 	if (keys.some(isAccount)) {
 		// `operatorOf[msg.sender] = operator` names someone else, for the caller's own things.
-		const isGrant = isTrue || (isChosen && !value?.isAddress)
+		const isOwnChoice = value?.isAddress && !/^_*(admin|owner|minter|governor)s?$/i.test(name)
+		const isGrant = isTrue || (isChosen && !isOwnChoice)
 		const isSelfGrant = isSet && keys.length === 1 && isList && isGrant
 		const isAdded = operator === "+=" ? isChosen : isSet && (isChosen || value?.includesParam)
 		const isSelfCredit =

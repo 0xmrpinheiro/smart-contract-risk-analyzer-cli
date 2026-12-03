@@ -192,12 +192,16 @@ anything about the code, or replace a professional review.
 Some rules rely on names, because source code alone does not say who is trusted:
 
 - When the code of a modifier or a base contract is missing, names such as `onlyOwner`
-  or `_checkRole` count as access checks. The names `nonReentrant` and `onlyInitializing`
-  count even when the code is there, as long as it does something.
-- Names such as `owner`, `balances` or `allowance` help decide how serious a finding is.
-- A list that anyone can join still counts as a check.
+  or `_checkRole` count as access checks. The names `nonReentrant`,
+  `initializer` and `onlyInitializing` count even when the code is there: the first has to
+  write something, the second to check and write something, the third to check something.
+- Names such as `owner`, `roles` or `balances` help decide how serious a finding is, and
+  whether there is one.
+- A list that anyone can join still counts as a check. So does a check of the caller against
+  any stored address: owning item 1 counts for code that changes item 2.
 - Inherited code, internal helpers, libraries and simple assembly are followed, but only to
-  a limited depth. Code beyond that may be missed or reported by mistake.
+  a limited depth. Code beyond that may be missed or reported by mistake. Ignored
+  call results and weak randomness inside assembly are mostly missed.
 - Payouts to a fixed stored address are not reported, even when anyone can start them.
 - When the caller pays something, the analyzer does not compare it with what the caller
   gets. Paying 1 wei for the whole balance is not reported.
@@ -205,9 +209,9 @@ Some rules rely on names, because source code alone does not say who is trusted:
 The cases in [test/cases](test/cases/README.md) show what is reported today. Those marked
 `gap` are known mistakes.
 
-The parser is a third-party library. It is slow on deeply nested round brackets: 100
-levels take a few seconds, 400 levels close to a minute. Code that is nested about a
-thousand levels deep may not be analyzed at all, and the report says so. A file must be
+The parser is a third-party library. It is slow on deeply nested brackets: 100 levels
+take a few seconds, 400 levels close to a minute. Code that is nested about a thousand levels
+deep may take minutes or not be analyzed at all, and the output says so. A file must be
 UTF-8; other encodings may not parse.
 
 ## Development

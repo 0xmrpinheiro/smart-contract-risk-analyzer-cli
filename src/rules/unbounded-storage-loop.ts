@@ -4,6 +4,7 @@ import type { Scope } from "../core/scope"
 import { getCallName, pathOf } from "../core/syntax"
 import type { Finding, RuleDefinition } from "../core/types"
 import {
+	type FunctionTarget,
 	findingTarget,
 	getFunctionTargets,
 	isMutableFunction,
@@ -27,8 +28,10 @@ export const unboundedStorageLoopRule: RuleDefinition = {
 			const scope = scopeOf(target)
 
 			walkFunction(target, ({ node }) => {
-				const limits = isBounded(getLoopCondition(node), node, scope) ? [] : findLimits(node)
-				if (limits.some((limit) => isStored(limit, node, scope))) {
+				const limits = isBounded(getLoopCondition(node), scope) ? [] : findLimits(node)
+				const isOpen = (limit: ASTNode): boolean =>
+					isStored(limit, node, scope) && !isCapped(limit, target, scope)
+				if (limits.some(isOpen)) {
 					findings.push(
 						createFinding(target.file, unboundedStorageLoopRule, node, {
 							...findingTarget(target),
@@ -56,7 +59,7 @@ function getLoopCondition(node: ASTNode): ASTNode | undefined {
 }
 
 /** `i < list.length && i < 10`, or `&& gasleft() > 50000` */
-function isBounded(condition: ASTNode | undefined, loop: ASTNode, scope: Scope): boolean {
+function isBounded(condition: ASTNode | undefined, scope: Scope): boolean {
 	const node = condition && unwrapParens(condition)
 	if (node?.type !== "BinaryOperation" || node.operator !== "&&") {
 		return false
@@ -64,7 +67,7 @@ function isBounded(condition: ASTNode | undefined, loop: ASTNode, scope: Scope):
 
 	return [node.left, node.right].some((part) => {
 		const side = unwrapParens(part as ASTNode)
-		if (isBounded(side, loop, scope)) {
+		if (isBounded(side, scope)) {
 			return true
 		}
 		if (side.type !== "BinaryOperation" || !/^[<>]=?$/.test(side.operator)) {
@@ -73,17 +76,42 @@ function isBounded(condition: ASTNode | undefined, loop: ASTNode, scope: Scope):
 		const isLess = side.operator.startsWith("<")
 		const counter = unwrapParens((isLess ? side.left : side.right) as ASTNode)
 		const limit = (isLess ? side.right : side.left) as ASTNode
-		const isCounter = counter.type === "Identifier" && counter.name === counterOf(loop)
+		const isCounter = counter.type === "Identifier" && scope.locals.has(counter.name)
 		const isFixed = ["constant", "param"].includes(scope.originOf(limit).kind)
 		return getCallName(unwrapParens(limit)) === "gasleft" || (isCounter && isFixed)
 	})
 }
 
-function counterOf(loop: ASTNode): string | undefined {
-	const first = loop.type === "ForStatement" ? (loop.initExpression as ASTNode | null) : null
-	const variable =
-		first?.type === "VariableDeclarationStatement" ? (first.variables[0] as ASTNode | null) : null
-	return variable?.type === "VariableDeclaration" ? (variable.name ?? undefined) : undefined
+/** `if (n > 50) n = 50;`, or `n = Math.min(n, 50)` */
+function isCapped(limit: ASTNode, target: FunctionTarget, scope: Scope): boolean {
+	const node = unwrapParens(limit)
+	let capped = false
+
+	if (node.type === "Identifier" && scope.locals.has(node.name)) {
+		const { name } = node
+		walkFunction(target, ({ node: current }) => {
+			const isAssignment = current.type === "BinaryOperation" && current.operator === "="
+			const left = isAssignment ? unwrapParens(current.left as ASTNode) : undefined
+			if (isAssignment && left?.type === "Identifier" && left.name === name) {
+				const value = unwrapParens(current.right as ASTNode)
+				const isChoice =
+					value.type === "Conditional" ||
+					(value.type === "FunctionCall" && /min/i.test(getCallName(value) ?? ""))
+				capped ||= isChoice || !readsStorage(value, scope)
+			}
+		})
+	}
+
+	return capped
+}
+
+function readsStorage(value: ASTNode, scope: Scope): boolean {
+	let found = false
+	walkAst(value, ({ node }) => {
+		const isValue = ["Identifier", "MemberAccess", "IndexAccess"].includes(node.type)
+		found ||= isValue && scope.originOf(node).kind === "state"
+	})
+	return found
 }
 
 function findLimits(loop: ASTNode): ASTNode[] {

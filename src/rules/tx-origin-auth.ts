@@ -33,10 +33,16 @@ export const txOriginAuthRule: RuleDefinition = {
 				if (
 					node.type === "BinaryOperation" &&
 					node.operator === "=" &&
-					node.left.type === "Identifier" &&
-					isOrigin(node.right, aliases)
+					node.left.type === "Identifier"
 				) {
-					aliases.add(node.left.name)
+					const isOptional = ancestors.some(
+						({ type }) => type === "IfStatement" || /^(For|While|DoWhile|Try)Statement$/.test(type),
+					)
+					if (isOrigin(node.right, aliases)) {
+						aliases.add(node.left.name)
+					} else if (!isOptional) {
+						aliases.delete(node.left.name)
+					}
 				}
 
 				const compared = isComparison(node) ? findComparedOrigin(node, aliases) : undefined

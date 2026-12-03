@@ -89,7 +89,7 @@ export class Scope {
 		readonly model: ContractModel | undefined,
 		readonly contract: ContractMetadata | undefined,
 		/** Shared by everything followed from one function, so that odd code stays fast. */
-		readonly budget: { left: number },
+		readonly budget: { left: number; copies: number },
 		readonly depth: number,
 		readonly locals: Map<string, Local>,
 		private readonly callerPaths: Set<string>,
@@ -105,7 +105,7 @@ export class Scope {
 		const scope = new Scope(
 			model,
 			contract,
-			from?.budget ?? { left: 3000 },
+			from?.budget ?? { left: 3000, copies: 20_000 },
 			from ? from.depth + 1 : 0,
 			new Map(),
 			new Set(),
@@ -191,6 +191,20 @@ export class Scope {
 			}
 
 			const value = values[index]
+			const isDecoded =
+				initial?.type === "FunctionCall" &&
+				getCallName(initial) === "decode" &&
+				value.origin.kind === "param"
+			if (isDecoded) {
+				// `(address to, uint256 amount) = abi.decode(data, (address, uint256))`
+				nextId += 1
+				const type = declaration.typeName
+				value.origin = {
+					...value.origin,
+					isAddress: type?.type === "ElementaryTypeName" && type.name.startsWith("address"),
+					id: `${value.origin.madeOf?.[0] ?? "data"}.${nextId}`,
+				}
+			}
 			this.locals.set(declaration.name, {
 				origin: value.origin,
 				initial: value.node,
@@ -457,7 +471,10 @@ export class Scope {
 			])
 		}
 
-		const isForCaller = origins.some(isAccount)
+		const isHash = /^(encode\w*|keccak256|sha256)$/.test(name)
+		const isForCaller = origins.some(
+			(origin) => isAccount(origin) || (isHash && origin.isForCaller),
+		)
 		const madeOf = idsOf(origins)
 
 		// Encoding, decoding and hashing keep what the caller chose.
@@ -474,7 +491,7 @@ export class Scope {
 			return { kind: "call", isWholeBalance: true }
 		}
 
-		const returned = this.returnedBy(node, origins)
+		const returned = this.returnedBy(node, origins, true)
 		const origin = returned?.scope.originOf(returned.expression)
 		const isKnown =
 			origin && (isAccount(origin) || ["state", "constant", "param"].includes(origin.kind))
@@ -540,6 +557,7 @@ export class Scope {
 	returnedBy(
 		node: FunctionCall,
 		origins?: Origin[],
+		skipsChecks = false,
 	): { expression: ASTNode; scope: Scope; target: CallTarget } | undefined {
 		if (this.depth >= MAX_HELPER_DEPTH || this.budget.left <= 0) {
 			return undefined
@@ -568,6 +586,18 @@ export class Scope {
 			}
 
 			const assignment = statement.type === "ExpressionStatement" ? statement.expression : null
+			// `signer = ecrecover(..); require(signer != address(0));`
+			if (
+				skipsChecks &&
+				assignment?.type === "FunctionCall" &&
+				getCallName(assignment) === "require"
+			) {
+				const result = scope.locals.get(target.fn.returns[0] ?? "")?.initial
+				if (statement === last && result) {
+					return { expression: result, scope, target }
+				}
+				continue
+			}
 			if (assignment?.type !== "BinaryOperation" || assignment.operator !== "=") {
 				return undefined
 			}

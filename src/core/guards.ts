@@ -145,9 +145,11 @@ function approvedBy(node: ASTNode, scope: Scope, depth = 0): Proof {
 	const slot = scope.slotOf(current)
 
 	if (slot && slot.keys.length > 0 && !VALUE_NAME_RE.test(slot.variable)) {
+		const index = current.type === "IndexAccess" ? pathOf(current.index as ASTNode) : undefined
 		return {
 			...NO_PROOF,
 			approved: slot.keys.flatMap((key) => [...(key.id ? [key.id] : []), ...(key.madeOf ?? [])]),
+			stored: index && slot.keys.at(-1)?.kind === "param" ? [index] : [],
 		}
 	}
 
@@ -179,14 +181,20 @@ function readEquality(
 	const sides = [unwrapParens(left), unwrapParens(right)]
 	const stored: string[] = []
 
+	// Only what went into the hash is approved.
+	const hashes = equal ? sides.filter((_, index) => isStoredHash(sides[1 - index], scope)) : []
+	const hash = hashes.map((side) => scope.originOf(side)).find(({ madeOf }) => madeOf)
+	if (hash) {
+		// `keccak256(abi.encode(msg.sender)) == ownerHash`
+		const isCaller = Boolean(hash.isForCaller) && hash.madeOf?.length === 0
+		return { ...NO_PROOF, guarded: isCaller, approved: hash.madeOf }
+	}
+
 	for (const [side, other] of [sides, [sides[1], sides[0]]]) {
 		const account = scope.originOf(side)
 		const path = pathOf(side)
 		if (equal && path && account.kind === "param" && scope.originOf(other).kind === "state") {
 			stored.push(path)
-		}
-		if (equal && isStoredHash(side, scope) && isComputedHash(other, scope)) {
-			return GUARDED
 		}
 		if (equal && isAccount(account)) {
 			const proof = readOperand(other, scope)
@@ -234,15 +242,6 @@ function isStoredHash(node: ASTNode, scope: Scope): boolean {
 	return (
 		type?.type === "ElementaryTypeName" && type.name === "bytes32" && !slot?.keys.some(isAccount)
 	)
-}
-
-function isComputedHash(node: ASTNode, scope: Scope): boolean {
-	const origin = scope.originOf(node)
-	const name = getCallName(node) ?? ""
-	return node.type === "FunctionCall"
-		? /keccak|sha256|hash|root|proof|merkle|leaf/i.test(name)
-		: node.type === "Identifier" &&
-				(origin.kind === "unknown" || (origin.kind === "param" && origin.madeOf !== undefined))
 }
 
 /** Whether the value, or the struct it is part of, went into the hash. */

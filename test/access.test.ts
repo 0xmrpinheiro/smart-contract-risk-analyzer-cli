@@ -403,6 +403,33 @@ describe("odd code", () => {
 		})
 	}
 
+	test("the order of many contracts that inherit a function does not matter", async () => {
+		const heir = (index: number, isBad: boolean): string =>
+			`contract H${index} is Base { function _auth() internal override { ${isBad ? "" : "require(msg.sender == owner);"} } }`
+		for (const bad of [0, 19, 20, 29]) {
+			const heirs = Array.from({ length: 30 }, (_, index) => heir(index, index === bad))
+			const { findings } = await analyzeSource(
+				`abstract contract Base { address owner; uint fee; function _auth() internal virtual; function setFee(uint f) external { _auth(); fee = f; } } ${heirs.join(" ")}`,
+			)
+			expect(findings.map(({ functionName }) => functionName)).toEqual(["setFee"])
+		}
+	})
+
+	test("many early exits in helpers that call each other end", { timeout: 20_000 }, async () => {
+		const calls = (index: number): string =>
+			index < 11 ? `f${index + 1}(x); f${index + 1}(x);` : ""
+		const functions = Array.from(
+			{ length: 12 },
+			(_, index) =>
+				`function f${index}(uint x) public { ${calls(index)} fee = x; if (x == ${index}) return; fee = x + 1; if (x > 7) return; }`,
+		)
+		const { findings, warnings } = await analyzeSource(
+			`contract C { uint fee; ${functions.join(" ")} }`,
+		)
+		expect(warnings).toEqual([])
+		expect(findings).toHaveLength(12)
+	})
+
 	test("double inheritance twenty levels deep stays fast", { timeout: 4000 }, async () => {
 		const levels = Array.from({ length: 20 }, (_, i) => {
 			const bases = i === 0 ? "" : ` is A${i - 1}, B${i - 1}`

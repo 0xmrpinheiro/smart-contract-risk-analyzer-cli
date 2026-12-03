@@ -99,7 +99,7 @@ const SELECTORS = new Map([
 	["0xa9059cbb", "transfer"],
 	["0x095ea7b3", "approve"],
 ])
-const CHECK_CALL_RE = /^_*(require|assert|ensure|enforce|check|that|validate)/i
+const CHECK_CALL_RE = /^_*(require|assert|ensure|enforce|check|validate)(?![a-z])|^that$/
 const DEBT_RE = /debt|borrow|loan|owed/i
 const LIST_WRITE_RE = /^(add|remove|set|push|grant|revoke)$/
 
@@ -123,18 +123,62 @@ function newEffects(): Effects {
 	}
 }
 
-/** Adds what another piece of code does. Its early exits become ordinary paths here. */
-function append(target: Effects, source: Effects): void {
-	target.writes.push(...source.writes)
-	target.transfers.push(...source.transfers)
-	target.calls.push(...source.calls)
-	target.unresolvedCalls.push(...source.unresolvedCalls)
+/** More than this is not worth following. */
+const MAX_LISTED = 5000
+
+/** The effect that a copy was made from. */
+const originals = new WeakMap<object, object>()
+
+/** The effects that are already listed, with what is known about their accounts. */
+type Listed = Map<object, Set<string>>
+
+/**
+ * Adds what another piece of code does. Its early exits become ordinary paths here.
+ * With `listed`, copies of an effect that differ in nothing are added once.
+ */
+function append(target: Effects, source: Effects, listed?: Listed): void {
+	const add = <T extends object>(to: T[], from: T[], origins: (effect: T) => unknown[]): void => {
+		for (const effect of from) {
+			if (to.length >= MAX_LISTED) {
+				target.isTruncated = true
+				return
+			}
+			if (!listed || isNew(listed, effect, origins(effect))) {
+				to.push(effect)
+			}
+		}
+	}
+
+	add(target.writes, source.writes, ({ keys, isPaid, isNew }) => [...keys, isPaid, isNew])
+	add(target.transfers, source.transfers, ({ recipient, source: from, isPaid }) => [
+		recipient,
+		from,
+		isPaid,
+	])
+	add(target.calls, source.calls, ({ target: called, isPaid }) => [called, isPaid])
+	add(target.unresolvedCalls, source.unresolvedCalls, () => [])
 	target.isTruncated ||= source.isTruncated
 	target.possiblyGuarded ||= source.possiblyGuarded
 	target.selfdestruct ||= source.selfdestruct
 	target.callerPays ||= source.callerPays
 	target.knowsCaller ||= source.knowsCaller
 	target.passesCaller ||= source.passesCaller
+}
+
+function isNew(listed: Listed, effect: object, details: unknown[]): boolean {
+	const original = originals.get(effect) ?? effect
+	const key = details.map((detail) => (isOrigin(detail) ? detail.kind : Boolean(detail))).join(" ")
+	const known = listed.get(original) ?? new Set<string>()
+	listed.set(original, known)
+	if (known.has(key)) {
+		return false
+	}
+	known.add(key)
+	return true
+}
+
+function isOrigin(detail: unknown): detail is Origin {
+	return typeof detail === "object" && detail !== null && "kind" in detail
 }
 
 /** Follows a function, its modifiers and the internal functions it calls. */
@@ -272,8 +316,9 @@ class EffectWalker {
 
 	/** A guarded inner function protects its own effects and, when it always runs, the rest. */
 	private merge(inner: Effects, certain: boolean): void {
+		const listed: Listed | undefined = inner.earlyExits.length > 0 ? new Map() : undefined
 		if (!inner.guarded) {
-			append(this.effects, inner)
+			append(this.effects, inner, listed)
 			if (certain) {
 				this.apply({ ...NO_PROOF, approved: inner.approved })
 			}
@@ -282,7 +327,7 @@ class EffectWalker {
 		}
 
 		for (const exit of inner.earlyExits) {
-			append(this.effects, exit)
+			append(this.effects, exit, listed)
 		}
 	}
 
@@ -502,21 +547,31 @@ class EffectWalker {
 	}
 
 	private copySoFar(callerNames: string[]): Effects {
+		const { writes, transfers, calls } = this.effects
+		const { budget } = this.scope
+		budget.copies -= writes.length + transfers.length + calls.length
 		const exit = newEffects()
-		append(exit, this.effects)
+		append(exit, budget.copies > 0 ? this.effects : { ...newEffects(), isTruncated: true })
+
 		const ids = callerNames.map((name) => this.scope.locals.get(name)?.origin.id)
-		const copy = (origin: Origin): Origin =>
+		const account = (origin: Origin): Origin =>
 			origin.id !== undefined && ids.includes(origin.id)
 				? { ...origin, kind: "caller" }
 				: { ...origin }
+		const copy = <T extends object>(effect: T, changes: Partial<T>): T => {
+			const copied = { ...effect, ...changes }
+			originals.set(copied, originals.get(effect) ?? effect)
+			return copied
+		}
 
-		exit.writes = exit.writes.map((write) => ({ ...write, keys: write.keys.map(copy) }))
-		exit.transfers = exit.transfers.map((transfer) => ({
-			...transfer,
-			recipient: copy(transfer.recipient),
-			source: copy(transfer.source),
-		}))
-		exit.calls = exit.calls.map((call) => ({ ...call, target: copy(call.target) }))
+		exit.writes = exit.writes.map((write) => copy(write, { keys: write.keys.map(account) }))
+		exit.transfers = exit.transfers.map((transfer) =>
+			copy(transfer, {
+				recipient: account(transfer.recipient),
+				source: account(transfer.source),
+			}),
+		)
+		exit.calls = exit.calls.map((call) => copy(call, { target: account(call.target) }))
 		return exit
 	}
 
@@ -795,7 +850,14 @@ class EffectWalker {
 
 		// `Require.that(msg.sender == owner, "not owner")`
 		const test = args[0] && unwrapParens(args[0])
-		if (certain && isDiscarded && test?.type === "BinaryOperation" && CHECK_CALL_RE.test(name)) {
+		const isStatic =
+			callee.type === "Identifier" ||
+			(callee.type === "MemberAccess" &&
+				callee.expression.type === "Identifier" &&
+				/^[A-Z]/.test(callee.expression.name) &&
+				this.scope.originOf(callee.expression).kind === "unknown")
+		const isCheck = certain && isDiscarded && isStatic && CHECK_CALL_RE.test(name)
+		if (isCheck && test?.type === "BinaryOperation") {
 			this.apply(readGuard(test, true, this.scope))
 		}
 
