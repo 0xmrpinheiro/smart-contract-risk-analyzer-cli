@@ -1,11 +1,19 @@
-import { createFinding } from "../core/analyzer"
+import { createFinding, signatureSpan } from "../core/analyzer"
+import { type ASTNode, walkAst } from "../core/ast"
+import type { Scope } from "../core/effects"
 import type { Finding, RuleDefinition } from "../core/types"
-import { getFunctionTargets, hasUserControlledLoopBound, walkFunction } from "./helpers"
+import {
+	findingTarget,
+	getFunctionTargets,
+	isMutableFunction,
+	scopeOf,
+	walkFunction,
+} from "./helpers"
 
 export const unboundedStorageLoopRule: RuleDefinition = {
 	id: "unbounded-storage-loop",
-	title: "Unbounded loop over storage or user-controlled collections",
-	summary: "Flags loops whose upper bounds depend on storage arrays or user-controlled inputs.",
+	title: "Loop bound depends on storage",
+	summary: "Flags loops whose end depends on a stored array or a changeable stored value.",
 	severity: "medium",
 	confidence: "medium",
 	category: "gas",
@@ -15,19 +23,18 @@ export const unboundedStorageLoopRule: RuleDefinition = {
 		const findings: Finding[] = []
 
 		for (const target of getFunctionTargets(context)) {
-			walkFunction(target, ({ node }) => {
-				if (!["ForStatement", "WhileStatement", "DoWhileStatement"].includes(node.type)) {
-					return
-				}
+			const scope = scopeOf(target)
 
-				if (
-					hasUserControlledLoopBound(node, target.contract.stateVariables, target.fn.parameters)
-				) {
+			walkFunction(target, ({ node }) => {
+				const condition = getLoopCondition(node)
+
+				if (condition && hasStorageDependentBound(condition, scope)) {
 					findings.push(
 						createFinding(target.file, unboundedStorageLoopRule, node, {
-							contractName: target.contract.name,
-							functionName: target.fn.name,
-							message: `Function ${target.contract.name}.${target.fn.name} contains a loop with a storage- or input-dependent bound.`,
+							...findingTarget(target),
+							message: `Function ${target.label} contains a loop whose end depends on stored state.`,
+							severity: isMutableFunction(target) ? undefined : "low",
+							span: signatureSpan(target.file.content, node),
 						}),
 					)
 				}
@@ -36,4 +43,40 @@ export const unboundedStorageLoopRule: RuleDefinition = {
 
 		return findings
 	},
+}
+
+function getLoopCondition(node: ASTNode): ASTNode | undefined {
+	if (node.type === "ForStatement") {
+		return node.conditionExpression as ASTNode | undefined
+	}
+
+	return node.type === "WhileStatement" || node.type === "DoWhileStatement"
+		? (node.condition as ASTNode)
+		: undefined
+}
+
+function hasStorageDependentBound(condition: ASTNode, scope: Scope): boolean {
+	let depends = false
+
+	walkAst(condition, ({ node, parent }) => {
+		if (node.type === "MemberAccess" && node.memberName === "length") {
+			depends ||= Boolean(scope.slotOf(node.expression as ASTNode))
+		}
+
+		if (node.type === "Identifier" && parent?.type !== "MemberAccess") {
+			const isIndexed = parent?.type === "IndexAccess"
+			const local = scope.locals.get(node.name)
+			const initial = local?.initial
+
+			depends ||= !isIndexed && !local && scope.originOf(node).kind === "state"
+			// `uint256 n = list.length; i < n` is the same loop.
+			depends ||= Boolean(
+				initial?.type === "MemberAccess" &&
+					initial.memberName === "length" &&
+					scope.slotOf(initial.expression as ASTNode),
+			)
+		}
+	})
+
+	return depends
 }

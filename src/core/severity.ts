@@ -1,4 +1,3 @@
-import { SEVERITY_LEVELS } from "./constants"
 import type { Finding, Severity, SummaryCounts, TriggeredRuleSummary } from "./types"
 
 const severityRank: Record<Severity, number> = {
@@ -30,13 +29,6 @@ export function summarizeFindings(findings: Finding[]): SummaryCounts {
 	}
 
 	return summary
-}
-
-export function calculateScoreFromSummary(summary: SummaryCounts): number {
-	return Math.min(
-		100,
-		summary.critical * 40 + summary.high * 20 + summary.medium * 8 + summary.low * 3,
-	)
 }
 
 export function sortFindings(findings: Finding[]): Finding[] {
@@ -83,12 +75,4 @@ export function summarizeTriggeredRules(findings: Finding[]): TriggeredRuleSumma
 		const severityDelta = compareSeverity(right.severity, left.severity)
 		return severityDelta !== 0 ? severityDelta : left.ruleId.localeCompare(right.ruleId)
 	})
-}
-
-export function assertSeverity(value: string): Severity {
-	if (SEVERITY_LEVELS.includes(value as Severity)) {
-		return value as Severity
-	}
-
-	throw new Error(`Unsupported severity "${value}"`)
 }

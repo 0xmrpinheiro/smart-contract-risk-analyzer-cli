@@ -3,7 +3,6 @@ import { escapeHtml, groupFindingsByContract } from "../core/utils"
 
 export function renderHtmlReport(result: AnalysisResult): string {
 	const groupedFindings = groupFindingsByContract(result.findings)
-	const findingsPayload = JSON.stringify(result.findings).replaceAll("<", "\\u003c")
 
 	return `<!doctype html>
 <html lang="en">
@@ -184,7 +183,7 @@ export function renderHtmlReport(result: AnalysisResult): string {
           </div>
         </div>
         <div class="metrics">
-          <article class="metric"><span class="label">Risk Score</span><div class="value">${result.score}/100</div></article>
+          <article class="metric"><span class="label">Findings</span><div class="value">${result.summary.total}</div></article>
           <article class="metric"><span class="label">Critical</span><div class="value">${result.summary.critical}</div></article>
           <article class="metric"><span class="label">High</span><div class="value">${result.summary.high}</div></article>
           <article class="metric"><span class="label">Medium</span><div class="value">${result.summary.medium}</div></article>
@@ -198,6 +197,7 @@ export function renderHtmlReport(result: AnalysisResult): string {
         <button type="button" data-filter="medium">Medium</button>
         <button type="button" data-filter="low">Low</button>
       </section>
+      ${renderWarnings(result)}
       ${result.findings.length === 0 ? renderEmptyState() : groupedFindings.map(renderGroup).join("\n")}
       <section class="limitations">
         <strong>Limitations / false positives:</strong>
@@ -207,7 +207,6 @@ export function renderHtmlReport(result: AnalysisResult): string {
       </section>
     </main>
     <script>
-      const findings = ${findingsPayload};
       const buttons = document.querySelectorAll("[data-filter]");
       const cards = document.querySelectorAll(".finding");
       const groups = document.querySelectorAll(".group");
@@ -231,6 +230,17 @@ export function renderHtmlReport(result: AnalysisResult): string {
     </script>
   </body>
 </html>`
+}
+
+function renderWarnings(result: AnalysisResult): string {
+	if (result.complete) {
+		return ""
+	}
+
+	const items = result.warnings
+		.map((warning) => `<li>${escapeHtml(warning.file)}: ${escapeHtml(warning.detail)}</li>`)
+		.join("\n")
+	return `<section class="limitations"><strong>Analysis incomplete: some code could not be read.</strong><ul>${items}</ul></section>`
 }
 
 function renderEmptyState(): string {

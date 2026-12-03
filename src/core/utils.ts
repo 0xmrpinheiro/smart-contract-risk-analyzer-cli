@@ -11,6 +11,17 @@ export function relativePath(from: string, to: string): string {
 	return result.length > 0 ? toPosixPath(result) : "."
 }
 
+/** Path to print in a report. Never absolute, so reports do not expose local folders. */
+export function displayPath(cwd: string, target: string): string {
+	const result = path.relative(cwd, target)
+
+	if (result.length === 0) {
+		return "."
+	}
+
+	return path.isAbsolute(result) ? path.basename(target) : toPosixPath(result)
+}
+
 export function escapeHtml(value: string): string {
 	return value
 		.replaceAll("&", "&amp;")
@@ -18,51 +29,6 @@ export function escapeHtml(value: string): string {
 		.replaceAll(">", "&gt;")
 		.replaceAll('"', "&quot;")
 		.replaceAll("'", "&#39;")
-}
-
-export interface AstVisitorContext {
-	node: any
-	parent: any
-	ancestors: any[]
-}
-
-export function walkAst(
-	node: unknown,
-	visitor: (context: AstVisitorContext) => void,
-	parent: any = null,
-	ancestors: any[] = [],
-): void {
-	if (node === null || node === undefined) {
-		return
-	}
-
-	if (Array.isArray(node)) {
-		for (const item of node) {
-			walkAst(item, visitor, parent, ancestors)
-		}
-		return
-	}
-
-	if (typeof node !== "object") {
-		return
-	}
-
-	const astNode = node as Record<string, unknown>
-	const nextAncestors = parent ? [...ancestors, parent] : ancestors
-
-	if (typeof astNode.type === "string") {
-		visitor({
-			node: astNode,
-			parent,
-			ancestors,
-		})
-	}
-
-	for (const value of Object.values(astNode)) {
-		if (value && typeof value === "object") {
-			walkAst(value, visitor, astNode, nextAncestors)
-		}
-	}
 }
 
 export function dedupeFindings(findings: Finding[]): Finding[] {

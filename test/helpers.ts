@@ -3,6 +3,7 @@ import os from "node:os"
 import path from "node:path"
 
 import { analyzeTarget } from "../src/core/analyzer"
+import type { AnalysisResult } from "../src/core/types"
 import { builtInRules } from "../src/rules"
 
 export const fixturesRoot = path.resolve(process.cwd(), "test", "fixtures")
@@ -50,15 +51,6 @@ export async function withTempProject(
 	}
 }
 
-export function normalizeSnapshot(value: string): string {
-	const jsonRoot = JSON.stringify(fixturesRoot).slice(1, -1)
-	return value
-		.replaceAll(jsonRoot, "<FIXTURES>")
-		.replaceAll(fixturesRoot, "<FIXTURES>")
-		.replaceAll(fixturesRoot.split(path.sep).join("/"), "<FIXTURES>")
-		.replaceAll("\r\n", "\n")
-}
-
 export async function withHardhatFixture(callback: (root: string) => Promise<void>): Promise<void> {
 	const [config, contract, dependency] = await Promise.all([
 		fs.readFile(fixturePath("hardhat-project", "hardhat.config.js"), "utf8"),
@@ -84,4 +76,19 @@ export async function withHardhatFixture(callback: (root: string) => Promise<voi
 		},
 		callback,
 	)
+}
+
+/** Analyzes one Solidity source as a plain project. */
+export async function analyzeSource(source: string): Promise<AnalysisResult> {
+	let result: AnalysisResult | undefined
+
+	await withTempProject({ "contracts/T.sol": source }, async (root) => {
+		const execution = await analyzeTarget(
+			{ targetPath: root, projectType: "plain", minSeverity: "low", failOn: "critical" },
+			builtInRules,
+		)
+		result = execution.result
+	})
+
+	return result as AnalysisResult
 }

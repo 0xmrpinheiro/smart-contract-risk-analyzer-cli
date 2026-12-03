@@ -4,8 +4,10 @@ import path from "node:path"
 import { Command, CommanderError, Option } from "commander"
 
 import { analyzeTarget } from "../core/analyzer"
+import { CONFIG_FILE, type ScraConfig, assertRuleIds, loadConfig } from "../core/config"
 import { DEFAULT_FAIL_ON, DEFAULT_MIN_SEVERITY, SEVERITY_LEVELS } from "../core/constants"
 import { AnalysisFailure } from "../core/errors"
+import { prepareProject } from "../core/project"
 import type { ProjectType, Severity } from "../core/types"
 import { renderHtmlReport } from "../reporters/html"
 import { renderJsonReport } from "../reporters/json"
@@ -17,6 +19,26 @@ export interface CliIo {
 	stdout: (message: string) => void
 	stderr: (message: string) => void
 }
+
+interface AnalyzeCliOptions {
+	project: ProjectType
+	format: "text" | "json"
+	minSeverity?: Severity
+	failOn?: Severity
+	json?: string
+	html?: string
+	color: boolean
+	includeDeps?: boolean
+	strict?: boolean
+	disable?: string[]
+	exclude?: string[]
+	/** A path, or false for --no-config. */
+	config?: string | boolean
+}
+
+const RULE_IDS = builtInRules.map((rule) => rule.id)
+
+const collect = (value: string, previous: string[] = []): string[] => [...previous, value]
 
 const DEFAULT_IO: CliIo = {
 	cwd: () => process.cwd(),
@@ -41,7 +63,7 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 	program
 		.command("analyze")
 		.description("Analyze a Solidity file or project directory.")
-		.argument("<target>", "File or directory to analyze")
+		.argument("[target]", "File or directory to analyze", ".")
 		.addOption(
 			new Option("--project <type>", "Project layout to use")
 				.choices(["auto", "foundry", "hardhat", "plain"])
@@ -51,19 +73,27 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 			new Option("--format <format>", "Stdout format").choices(["text", "json"]).default("text"),
 		)
 		.addOption(
-			new Option("--min-severity <severity>", "Minimum severity to include in reports")
-				.choices([...SEVERITY_LEVELS])
-				.default(DEFAULT_MIN_SEVERITY),
+			new Option(
+				"--min-severity <severity>",
+				`Minimum severity to include in reports (default: ${DEFAULT_MIN_SEVERITY})`,
+			).choices([...SEVERITY_LEVELS]),
 		)
 		.addOption(
-			new Option("--fail-on <severity>", "Return exit code 1 when findings meet this threshold")
-				.choices([...SEVERITY_LEVELS])
-				.default(DEFAULT_FAIL_ON),
+			new Option(
+				"--fail-on <severity>",
+				`Return exit code 1 when findings meet this threshold (default: ${DEFAULT_FAIL_ON})`,
+			).choices([...SEVERITY_LEVELS]),
 		)
+		.option("--include-deps", "Also report findings in dependencies")
+		.option("--strict", "Return exit code 2 when an import or file cannot be read")
+		.option("--disable <rule-id>", "Switch off a rule (repeatable)", collect)
+		.option("--exclude <glob>", "Do not report matching files (repeatable)", collect)
+		.option("--config <path>", `Config file (default: ${CONFIG_FILE} in the project root)`)
+		.option("--no-config", "Ignore the config file")
 		.option("--json <path>", "Write the JSON report to a file")
 		.option("--html <path>", "Write the HTML report to a file")
 		.option("--no-color", "Disable ANSI colors in text output")
-		.action(async (target: string, options: Record<string, string | boolean | undefined>) => {
+		.action(async (target: string, options: AnalyzeCliOptions) => {
 			exitCode = await handleAnalyze(target, options, io)
 		})
 
@@ -71,7 +101,7 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 		.command("rules")
 		.description("List all built-in rules.")
 		.option("--no-color", "Disable ANSI colors in text output")
-		.action((options: Record<string, boolean | undefined>) => {
+		.action((options: { color: boolean }) => {
 			io.stdout(renderRulesList(builtInRules, options.color !== false))
 		})
 
@@ -85,11 +115,15 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 		}
 
 		if (error instanceof CommanderError) {
-			const commanderError = error as CommanderError
-			return commanderError.exitCode === 1 ? 2 : commanderError.exitCode
+			return error.exitCode === 1 ? 2 : error.exitCode
 		}
 
-		throw error
+		const message = error instanceof Error ? error.message : String(error)
+		io.stderr(`Unexpected error: ${message}\n`)
+		if (process.env.SCRA_DEBUG && error instanceof Error) {
+			io.stderr(`${error.stack}\n`)
+		}
+		return 2
 	}
 }
 
@@ -105,43 +139,85 @@ function normalizeUserArgv(argv: string[]): string[] {
 
 async function handleAnalyze(
 	target: string,
-	options: Record<string, string | boolean | undefined>,
+	options: AnalyzeCliOptions,
 	io: CliIo,
 ): Promise<number> {
-	const resolvedTarget = path.resolve(io.cwd(), target)
+	const targetPath = path.resolve(io.cwd(), target)
+	const config = await readConfig(targetPath, options, io)
+	const rules = new Map(config.rules)
+	const disabled = options.disable ?? []
+	assertRuleIds(disabled, RULE_IDS, "--disable")
+
+	for (const id of disabled) {
+		rules.set(id, { off: true })
+	}
+
 	const execution = await analyzeTarget(
 		{
-			targetPath: resolvedTarget,
-			projectType: (options.project as ProjectType | undefined) ?? "auto",
-			minSeverity: (options.minSeverity as Severity | undefined) ?? DEFAULT_MIN_SEVERITY,
-			failOn: (options.failOn as Severity | undefined) ?? DEFAULT_FAIL_ON,
+			targetPath,
+			projectType: options.project,
+			minSeverity: options.minSeverity ?? config.minSeverity ?? DEFAULT_MIN_SEVERITY,
+			failOn: options.failOn ?? config.failOn ?? DEFAULT_FAIL_ON,
+			cwd: io.cwd(),
+			exclude: [...config.exclude, ...(options.exclude ?? [])],
+			includeDependencies: options.includeDeps ?? config.includeDependencies ?? false,
+			rules,
 		},
 		builtInRules,
 	)
 
-	const useColor = options.color !== false
-	const stdoutFormat = options.format === "json" ? "json" : "text"
-	const jsonReport = renderJsonReport(execution.result)
+	const { result } = execution
+	const jsonReport = renderJsonReport(result)
+	io.stdout(options.format === "json" ? jsonReport : renderTextReport(result, options.color))
 
-	if (stdoutFormat === "json") {
-		io.stdout(jsonReport)
-	} else {
-		io.stdout(renderTextReport(execution.result, useColor))
+	// The text report lists the warnings itself.
+	if (options.format === "json") {
+		for (const warning of result.warnings) {
+			io.stderr(`warning: ${warning.file}: ${warning.detail}\n`)
+		}
 	}
 
-	if (typeof options.json === "string") {
+	if (options.json !== undefined) {
 		await writeReport(options.json, jsonReport, io.cwd())
 	}
 
-	if (typeof options.html === "string") {
-		await writeReport(options.html, renderHtmlReport(execution.result), io.cwd())
+	if (options.html !== undefined) {
+		await writeReport(options.html, renderHtmlReport(result), io.cwd())
+	}
+
+	if (options.strict && !result.complete) {
+		io.stderr("Analysis incomplete, and --strict is set.\n")
+		return 2
 	}
 
 	return execution.hasFailingFindings ? 1 : 0
 }
 
+async function readConfig(
+	targetPath: string,
+	options: AnalyzeCliOptions,
+	io: CliIo,
+): Promise<ScraConfig> {
+	if (options.config === false) {
+		return { exclude: [], rules: new Map() }
+	}
+
+	if (typeof options.config === "string") {
+		return loadConfig(path.resolve(io.cwd(), options.config), RULE_IDS, true)
+	}
+
+	const { projectRoot } = await prepareProject(targetPath, options.project)
+	return loadConfig(path.join(projectRoot, CONFIG_FILE), RULE_IDS, false)
+}
+
 async function writeReport(filePath: string, content: string, cwd: string): Promise<void> {
 	const absolutePath = path.resolve(cwd, filePath)
-	await fs.mkdir(path.dirname(absolutePath), { recursive: true })
-	await fs.writeFile(absolutePath, content, "utf8")
+
+	try {
+		await fs.mkdir(path.dirname(absolutePath), { recursive: true })
+		await fs.writeFile(absolutePath, content, "utf8")
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code ?? "unknown error"
+		throw new AnalysisFailure("io", `Unable to write report ${filePath}: ${code}`)
+	}
 }

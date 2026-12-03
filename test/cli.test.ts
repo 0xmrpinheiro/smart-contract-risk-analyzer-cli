@@ -4,7 +4,7 @@ import path from "node:path"
 import { describe, expect, test } from "vitest"
 
 import { runCli } from "../src/cli/program"
-import { fixturePath, normalizeSnapshot, withTempProject } from "./helpers"
+import { fixturePath, withTempProject } from "./helpers"
 
 function createIo(cwd = process.cwd()) {
 	let stdout = ""
@@ -34,7 +34,7 @@ describe("cli", () => {
 		)
 
 		expect(exitCode).toBe(1)
-		expect(normalizeSnapshot(streams.stdout())).toContain("Risk score:")
+		expect(streams.stdout()).toContain("Severity summary:")
 	})
 
 	test("supports json stdout output with severity filtering", async () => {
@@ -87,20 +87,21 @@ describe("cli", () => {
 		})
 	})
 
-	test("returns exit code 2 for import resolution failures", async () => {
+	test("reports an unresolved import as a warning, and fails on it with --strict", async () => {
 		await withTempProject(
 			{
-				"contracts/Broken.sol": `pragma solidity ^0.8.20;\nimport "./Missing.sol";\ncontract Broken {}`,
+				"contracts/Broken.sol": `pragma solidity ^0.8.20;\nimport "./Missing.sol";\ncontract Broken { function x() external { selfdestruct(payable(msg.sender)); } }`,
 			},
 			async (tempRoot) => {
-				const streams = createIo()
-				const exitCode = await runCli(
-					["analyze", path.join(tempRoot, "contracts"), "--no-color"],
-					streams.io,
-				)
+				const target = path.join(tempRoot, "contracts")
+				const lenient = createIo()
+				expect(await runCli(["analyze", target, "--no-color"], lenient.io)).toBe(1)
+				expect(lenient.stdout()).toContain("ANALYSIS INCOMPLETE")
+				expect(lenient.stdout()).toContain("selfdestruct-usage")
+				expect(lenient.stdout()).toContain('Unable to resolve import "./Missing.sol"')
 
-				expect(exitCode).toBe(2)
-				expect(streams.stderr()).toContain('Unable to resolve import "./Missing.sol"')
+				const strict = createIo()
+				expect(await runCli(["analyze", target, "--no-color", "--strict"], strict.io)).toBe(2)
 			},
 		)
 	})

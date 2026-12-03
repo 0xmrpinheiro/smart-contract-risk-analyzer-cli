@@ -13,14 +13,29 @@ export function renderTextReport(result: AnalysisResult, useColor: boolean): str
 
 	lines.push(`${bold("Smart Contract Risk Analyzer", useColor)} v${result.version}`)
 	lines.push(`Target: ${result.target}`)
-	lines.push(`Project type: ${result.projectType}`)
+	lines.push(`Project type: ${result.projectType} (root: ${result.projectRoot})`)
 	lines.push(
 		`Analyzed files: ${result.analyzedFiles.length} (${result.entryFiles.length} entry files)`,
 	)
-	lines.push(`Risk score: ${colorizeScore(result.score, useColor)}/100`)
 	lines.push(
 		`Severity summary: critical ${result.summary.critical} | high ${result.summary.high} | medium ${result.summary.medium} | low ${result.summary.low}`,
 	)
+
+	if (result.suppressed > 0) {
+		lines.push(`Suppressed by comments: ${result.suppressed}`)
+	}
+
+	if (!result.complete) {
+		lines.push("")
+		lines.push(bold("ANALYSIS INCOMPLETE: some code could not be read.", useColor))
+		for (const warning of result.warnings) {
+			lines.push(`  ${warning.file}: ${warning.detail}`)
+		}
+	}
+
+	if (result.findings.length < result.summary.total) {
+		lines.push(`Showing ${result.findings.length} of ${result.summary.total} findings`)
+	}
 
 	if (result.findings.length === 0) {
 		lines.push("")
@@ -69,18 +84,6 @@ export function renderRulesList(rules: RuleDefinition[], useColor: boolean): str
 	}
 
 	return `${lines.join("\n")}\n`
-}
-
-function colorizeScore(score: number, useColor: boolean): string {
-	if (score >= 70) {
-		return paint(String(score), 31, useColor)
-	}
-
-	if (score >= 35) {
-		return paint(String(score), 33, useColor)
-	}
-
-	return paint(String(score), 32, useColor)
 }
 
 function bold(value: string, useColor: boolean): string {

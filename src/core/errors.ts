@@ -1,8 +1,8 @@
 export class AnalysisFailure extends Error {
 	readonly exitCode: number
-	readonly reason: "usage" | "parse" | "import"
+	readonly reason: "usage" | "parse" | "config" | "io"
 
-	constructor(reason: "usage" | "parse" | "import", message: string) {
+	constructor(reason: "usage" | "parse" | "config" | "io", message: string) {
 		super(message)
 		this.name = "AnalysisFailure"
 		this.reason = reason

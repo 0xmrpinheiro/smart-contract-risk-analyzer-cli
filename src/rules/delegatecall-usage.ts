@@ -1,6 +1,15 @@
 import { createFinding } from "../core/analyzer"
-import type { Finding, RuleDefinition } from "../core/types"
-import { getFunctionTargets, isDelegatecall, walkFunction } from "./helpers"
+import type { ASTNode } from "../core/ast"
+import { type Origin, collectEffects, getLowLevelCall } from "../core/effects"
+import type { Finding, RuleDefinition, Severity } from "../core/types"
+import {
+	type FunctionTarget,
+	findingTarget,
+	getFunctionTargets,
+	isExternallyReachable,
+	scopeOf,
+	walkFunction,
+} from "./helpers"
 
 export const delegatecallUsageRule: RuleDefinition = {
 	id: "delegatecall-usage",
@@ -15,13 +24,29 @@ export const delegatecallUsageRule: RuleDefinition = {
 		const findings: Finding[] = []
 
 		for (const target of getFunctionTargets(context)) {
+			const scope = scopeOf(target)
+
 			walkFunction(target, ({ node }) => {
-				if (node.type === "FunctionCall" && isDelegatecall(node)) {
+				let called: Origin | undefined
+				const call = getLowLevelCall(node)
+
+				if (call?.kind === "delegatecall") {
+					called = scope.originOf(call.target)
+				} else if (node.type === "AssemblyCall" && node.functionName === "delegatecall") {
+					const address = node.arguments[1] as ASTNode | undefined
+					const name =
+						address?.type === "AssemblyCall" && address.arguments.length === 0
+							? address.functionName
+							: ""
+					called = scope.originOf({ type: "Identifier", name } as ASTNode)
+				}
+
+				if (called) {
 					findings.push(
 						createFinding(target.file, delegatecallUsageRule, node, {
-							contractName: target.contract.name,
-							functionName: target.fn.name,
-							message: `Function ${target.contract.name}.${target.fn.name} uses delegatecall, which can expose storage and execution-context risk.`,
+							...findingTarget(target),
+							severity: rate(target, called),
+							message: `Function ${target.label} uses delegatecall, which can expose storage and execution-context risk.`,
 						}),
 					)
 				}
@@ -30,4 +55,17 @@ export const delegatecallUsageRule: RuleDefinition = {
 
 		return findings
 	},
+}
+
+function rate(target: FunctionTarget, called: Origin): Severity {
+	if (["self", "constant"].includes(called.kind)) {
+		return "low"
+	}
+
+	if (!isExternallyReachable(target)) {
+		return "medium"
+	}
+
+	const isOpen = !collectEffects(target.model, target.contract, target.fn).guarded
+	return called.kind === "param" && isOpen ? "critical" : "high"
 }

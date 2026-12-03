@@ -1,22 +1,441 @@
 import { describe, expect, test } from "vitest"
 
 import { builtInRules } from "../src/rules"
-import { analyzeFixture, fixturePath } from "./helpers"
+import { analyzeFixture, analyzeSource, fixturePath } from "./helpers"
 
-describe("built-in rules", () => {
+/** `expected` lists every finding of the rule as `line` or `line:severity`. */
+type Row = [name: string, source: string, expected: string[]]
+
+function table(ruleId: string, rows: Row[]): void {
+	describe(ruleId, () => {
+		for (const [name, source, expected] of rows) {
+			test(name, async () => {
+				const { findings } = await analyzeSource(source)
+				const actual = findings
+					.filter((finding) => finding.ruleId === ruleId)
+					.map(({ location, severity }) => [`${location.line}`, `${location.line}:${severity}`])
+					.sort((left, right) => Number(left[0]) - Number(right[0]))
+
+				expect(actual.map((options) => options[0])).toEqual(
+					expected.map((item) => item.split(":")[0]),
+				)
+				for (const [index, item] of expected.entries()) {
+					expect(actual[index]).toContain(item)
+				}
+			})
+		}
+	})
+}
+
+const OWNER = "address owner; constructor() { owner = msg.sender; }"
+const LEDGER = "mapping(address => uint256) balances;"
+const TOKEN =
+	"interface IERC20 { function transfer(address to, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); }"
+
+describe("fixtures", () => {
 	test("the vulnerable fixture triggers every built-in rule", async () => {
-		const execution = await analyzeFixture("plain-project")
-		const actualRuleIds = new Set(execution.result.findings.map((finding) => finding.ruleId))
+		const { result } = await analyzeFixture("plain-project")
 
-		expect(actualRuleIds).toEqual(new Set(builtInRules.map((rule) => rule.id)))
+		expect(new Set(result.findings.map((finding) => finding.ruleId))).toEqual(
+			new Set(builtInRules.map((rule) => rule.id)),
+		)
+	})
+
+	test("the vulnerable fixture gives exactly the expected findings", async () => {
+		const { result } = await analyzeFixture("plain-project")
+
+		expect(
+			result.findings
+				.map(({ location, ruleId, severity }) => `${location.line} ${ruleId} ${severity}`)
+				.sort((left, right) => Number.parseInt(left) - Number.parseInt(right)),
+		).toEqual([
+			"19 tx-origin-auth high",
+			"20 external-call-before-state-update high",
+			"20 unchecked-low-level-call high",
+			"25 missing-access-control high",
+			"26 unchecked-low-level-call high",
+			"29 missing-access-control high",
+			"30 delegatecall-usage high",
+			"30 unchecked-low-level-call high",
+			"33 missing-access-control high",
+			"34 selfdestruct-usage critical",
+			"38 weak-randomness medium",
+			"42 unbounded-storage-loop medium",
+			"47 missing-access-control high",
+		])
 	})
 
 	test("the safe contract stays quiet", async () => {
-		const execution = await analyzeFixture("plain-project", {
+		const { result } = await analyzeFixture("plain-project", {
 			targetPath: fixturePath("plain-project", "contracts", "SafeVault.sol"),
 		})
 
-		expect(execution.result.findings).toEqual([])
-		expect(execution.result.score).toBe(0)
+		expect(result.findings).toEqual([])
+	})
+
+	test("every contract in the typical project stays quiet", async () => {
+		const { result } = await analyzeFixture("typical-project")
+
+		expect(result.complete).toBe(true)
+		expect(result.entryFiles.length).toBeGreaterThanOrEqual(5)
+		expect(
+			result.findings.map(({ location, ruleId, functionName }) => [
+				location.relativePath,
+				functionName,
+				ruleId,
+			]),
+		).toEqual([])
 	})
 })
+
+table("external-call-before-state-update", [
+	[
+		"a compound write after the call",
+		`contract T { ${LEDGER}\nfunction f() external {\n(bool ok, ) = msg.sender.call("");\nrequire(ok);\nbalances[msg.sender] -= 1; } }`,
+		["3"],
+	],
+	[
+		"a comment or string that mentions a call",
+		`contract T { ${LEDGER}\nfunction f() external { // x.call("") first\nstring memory s = ".call(";\nbalances[msg.sender] += bytes(s).length; } }`,
+		[],
+	],
+	[
+		"a comparison is not a write",
+		`contract T { ${OWNER}\nfunction f(address t) external { (bool ok, ) = t.call("");\nrequire(ok); require(owner == msg.sender); } }`,
+		[],
+	],
+	[
+		"a nested mapping",
+		`contract T { mapping(address => mapping(address => uint256)) allowed;\nfunction f(address a) external {\n(bool ok, ) = a.call(""); require(ok);\nallowed[a][msg.sender] = 0; } }`,
+		["3"],
+	],
+	[
+		"a storage pointer",
+		`contract T { struct P { uint256 amount; } mapping(uint256 => P) positions;\nfunction f(uint256 id) external { P storage p = positions[id];\n(bool ok, ) = msg.sender.call(""); require(ok);\np.amount = 0; } }`,
+		["3"],
+	],
+	[
+		"an inherited mapping",
+		`contract B { ${LEDGER} }\ncontract T is B { function f() external {\n(bool ok, ) = msg.sender.call(""); require(ok);\nbalances[msg.sender] = 0; } }`,
+		["3"],
+	],
+	[
+		"the result stored straight into state",
+		`contract T { bool done;\nfunction f() external {\n(done, ) = msg.sender.call(""); } }`,
+		["3"],
+	],
+	[
+		"a write before the call",
+		`contract T { ${LEDGER}\nfunction f() external { balances[msg.sender] = 0;\n(bool ok, ) = msg.sender.call(""); require(ok); } }`,
+		[],
+	],
+	[
+		"a nonReentrant function",
+		`contract T { ${LEDGER} modifier nonReentrant() { _; }\nfunction f() external nonReentrant { (bool ok, ) = msg.sender.call(""); require(ok);\nbalances[msg.sender] = 0; } }`,
+		[],
+	],
+	[
+		"send and staticcall",
+		`contract T { ${LEDGER}\nfunction f(address payable a) external { (bool ok, ) = a.staticcall(""); require(ok); require(a.send(1));\nbalances[msg.sender] = 0; } }`,
+		[],
+	],
+	[
+		"a local that shadows a state variable",
+		`contract T { uint256 n;\nfunction f() external { (bool ok, ) = msg.sender.call(""); require(ok);\nuint256 n = 1; n = 2; } }`,
+		[],
+	],
+	[
+		"the old call.value form",
+		`contract T { ${LEDGER}\nfunction f() public {\nrequire(msg.sender.call.value(1)(""));\nbalances[msg.sender] = 0; } }`,
+		["3"],
+	],
+])
+
+table("unchecked-low-level-call", [
+	[
+		"a result that is thrown away",
+		`contract T { function f(address a) external {\na.call("");\n} }`,
+		["2"],
+	],
+	[
+		"a result that is stored but never read",
+		`contract T { function f(address a) external {\n(bool ok, ) = a.call("");\n} }`,
+		["2"],
+	],
+	[
+		"a bare name is not a check",
+		`contract T { function f(address a) external {\n(bool ok, ) = a.call("");\nok; } }`,
+		["2"],
+	],
+	[
+		"a skipped success slot",
+		`contract T { function f(address a) external returns (bytes memory) {\n(, bytes memory d) = a.call("");\nreturn d; } }`,
+		["2"],
+	],
+	[
+		"send stored but not read",
+		"contract T { function f(address payable a) external {\nbool ok = a.send(1);\n} }",
+		["2"],
+	],
+	[
+		"handled results",
+		`contract T { function f(address payable a) external returns (bool, bytes memory) {\n(bool s, ) = a.call(""); require(s);\nif (!a.send(1)) revert();\nbool t;\n(t, ) = a.call(""); assert(t);\nreturn a.call(""); } }`,
+		[],
+	],
+	[
+		"transfer reverts by itself, and other contracts may have a transfer or send",
+		"contract T { function f(address payable a, address t) external {\na.transfer(1);\nIERC20(t).transfer(a, 1);\nIMail(t).send(a, 1); transfer(a); } function transfer(address) internal {} }",
+		[],
+	],
+])
+
+table("missing-access-control", [
+	[
+		"a setter",
+		"contract T { uint256 fee;\nfunction setFee(uint256 f) external { fee = f; } }",
+		["2"],
+	],
+	[
+		"whenNotPaused does not limit the caller",
+		"contract T { uint256 fee; modifier whenNotPaused() { _; }\nfunction setFee(uint256 f) external whenNotPaused { fee = f; } }",
+		["2"],
+	],
+	[
+		"a check that blocks the owner instead",
+		`contract T { ${OWNER} uint256 fee;\nfunction setFee(uint256 f) external { require(msg.sender != owner); fee = f; } }`,
+		["2"],
+	],
+	[
+		"an owner branch that protects nothing",
+		`contract T { ${OWNER} uint256 fee; uint256 n;\nfunction setFee(uint256 f) external { if (msg.sender == owner) { n++; } fee = f; } }`,
+		["2"],
+	],
+	[
+		"checks against a parameter, zero or tx.origin",
+		"contract T { uint256 fee;\nfunction a(uint256 f, address o) external { require(msg.sender == o); fee = f; }\nfunction b(uint256 f) external { require(msg.sender != address(0)); fee = f; }\nfunction c(uint256 f) external { require(msg.sender == tx.origin); fee = f; } }",
+		["2", "3", "4"],
+	],
+	[
+		"a negated lookup only blocks some callers",
+		"contract T { uint256 fee; mapping(address => bool) blocked;\nfunction setFee(uint256 f) external { require(!blocked[msg.sender]); fee = f; } }",
+		["2"],
+	],
+	[
+		"one side of an or that is not a check",
+		`contract T { ${OWNER} uint256 fee; bool open;\nfunction setFee(uint256 f) external { require(msg.sender == owner || open); fee = f; } }`,
+		["2"],
+	],
+	[
+		"real checks in many forms",
+		`contract T { ${OWNER} uint256 fee; address keeper; mapping(address => bool) isAdmin; mapping(address => uint256) wards; error No();
+modifier onlyOwner() { require(msg.sender == owner); _; }
+function _msgSender() internal view returns (address) { return msg.sender; }
+function _checkOwner() internal view { if (msg.sender != owner) revert No(); }
+function a(uint256 f) external onlyOwner { fee = f; }
+function b(uint256 f) external { if (msg.sender != keeper) revert No(); fee = f; }
+function c(uint256 f) external { _checkOwner(); fee = f; }
+function d(uint256 f) external { require(_msgSender() == owner); fee = f; }
+function e(uint256 f) external { require(isAdmin[msg.sender], "no"); fee = f; }
+function g(uint256 f) external { require(wards[msg.sender] == 1); fee = f; }
+function h(uint256 f) external { require(msg.sender == owner || isAdmin[msg.sender]); fee = f; }
+function i(uint256 f) external { bool ok = msg.sender == owner; require(ok); fee = f; }
+function j(uint256 f) external { if (msg.sender == owner) { fee = f; } else { revert No(); } }
+function k(uint256 f) external { if (msg.sender == owner) { fee = f; } } }`,
+		[],
+	],
+	[
+		"a modifier whose body checks nothing, whatever its name",
+		"contract T { uint256 fee; modifier onlyOwner() { _; }\nfunction setFee(uint256 f) external onlyOwner { fee = f; } }",
+		["2"],
+	],
+	[
+		"a modifier from a base that was not found",
+		"contract T is Missing { uint256 fee;\nfunction setFee(uint256 f) external onlyOwner { fee = f; } }",
+		[],
+	],
+	[
+		"an inherited setter target",
+		"contract Ownable { address owner; }\ncontract T is Ownable {\nfunction setOwner(address o) external { owner = o; } }",
+		["3"],
+	],
+	[
+		"taking ownership",
+		"contract T { address owner;\nfunction claim() external { owner = msg.sender; } }",
+		["2"],
+	],
+	[
+		"paying the caller or pulling from the caller",
+		`${TOKEN} contract T { IERC20 token; ${LEDGER} uint256 total;\nfunction deposit(uint256 a) external { token.transferFrom(msg.sender, address(this), a); balances[msg.sender] += a; total += a; }\nfunction withdraw(uint256 a) external { balances[msg.sender] -= a; total -= a; payable(msg.sender).transfer(a); }\nfunction claim() external { uint256 a = balances[msg.sender]; balances[msg.sender] = 0; token.transfer(msg.sender, a); }\nfunction depositFor(address to, uint256 a) external { token.transferFrom(msg.sender, address(this), a); balances[to] += a; }\nfunction withdrawTo(address to, uint256 a) external { balances[msg.sender] -= a; token.transfer(to, a); } }`,
+		[],
+	],
+	[
+		"sending or pulling funds for anyone",
+		`${TOKEN} contract T {\nfunction sweep(address t, address to) external { IERC20(t).transfer(to, 1); }\nfunction pull(IERC20 t, address from) external { t.transferFrom(from, address(this), 1); }\nfunction grab(IERC20 t, address from, address to) external { SafeERC20.safeTransferFrom(t, from, to, 1); }\nfunction pay(address payable to) external { to.transfer(1); }\nfunction drain(address to) external { (bool ok, ) = to.call{value: 1}(""); require(ok); } }`,
+		["2", "3", "4", "5", "6"],
+	],
+	[
+		"moving another account's balance",
+		`contract T { ${LEDGER}\nfunction move(address from, address to, uint256 a) external { balances[from] -= a; balances[to] += a; }\nfunction setBalance(address who, uint256 a) external { balances[who] = a; } }`,
+		["2", "3"],
+	],
+	[
+		"a wrapper around an internal function",
+		`contract B { ${LEDGER} function _mint(address to, uint256 a) internal { balances[to] += a; } }\ncontract T is B { ${OWNER} modifier onlyOwner() { require(msg.sender == owner); _; }\nfunction mint(address to, uint256 a) external { _mint(to, a); }\nfunction safeMint(address to, uint256 a) external onlyOwner { _mint(to, a); }\nfunction burn(uint256 a) external { _mint(msg.sender, a); } }`,
+		["3"],
+	],
+	[
+		"an upgrade protected by its hook, and one that is not",
+		`contract U { ${OWNER} address impl; modifier onlyOwner() { require(msg.sender == owner); _; } function _set(address i) internal { impl = i; } }\ncontract A is U {\nfunction upgradeTo(address i) external { _authorize(i); _set(i); } function _authorize(address) internal onlyOwner {} }\ncontract B is U {\nfunction upgradeTo(address i) external { _authorize(i); _set(i); } function _authorize(address) internal {} }`,
+		["5"],
+	],
+	[
+		"an ERC-721 style check that only runs for real callers",
+		`contract T { ${LEDGER} function _check(address auth, uint256 id) internal view { require(auth == ownerOf[id]); } mapping(uint256 => address) ownerOf;\nfunction _update(address to, uint256 id, address auth) internal { if (auth != address(0)) { _checkAuth(auth, id); } balances[to] += 1; ownerOf[id] = to; }\nfunction move(address to, uint256 id) external { _update(to, id, msg.sender); }\nfunction mint(address to, uint256 id) external { _update(to, id, address(0)); } }`,
+		["4"],
+	],
+	[
+		"internal functions that call each other",
+		"contract T { uint256 n; function a(uint256 x) internal { b(x); } function b(uint256 x) internal { a(x); n += 1; }\nfunction run() external { a(1); } }",
+		[],
+	],
+	[
+		"a hidden mint in a base that was not found is only a hint",
+		"contract T is Missing {\nfunction mint(address to, uint256 a) external { _mint(to, a); }\nfunction burn(uint256 a) external { _burn(msg.sender, a); } }",
+		["2:medium"],
+	],
+	[
+		"libraries, views, constructors, fallback and open bookkeeping",
+		"library L { function set(address[] storage a, address b) external { a.push(b); } }\ncontract T { uint256 last; uint256 reserve; constructor(uint256 x) { last = x; } receive() external payable { last = 1; }\nfunction sync() external { reserve = address(this).balance; last = block.timestamp; }\nfunction get(uint256 x) external view returns (uint256) { return x + last; } }",
+		[],
+	],
+	[
+		"a signature takes the place of a caller check",
+		"contract T { mapping(address => mapping(address => uint256)) allowance;\nfunction permit(address o, address s, uint256 v, uint8 a, bytes32 b, bytes32 c) external { require(ecrecover(b, a, b, c) == o); allowance[o][s] = v; } }",
+		[],
+	],
+])
+
+table("unbounded-storage-loop", [
+	[
+		"a fixed number of rounds",
+		"contract T { uint256 n;\nfunction f() external { for (uint256 i; i < 3; i++) { n += i; } } }",
+		[],
+	],
+	[
+		"a stored array",
+		"contract T { address[] list; uint256 n;\nfunction f() external {\nfor (uint256 i; i < list.length; i++) { n++; } } }",
+		["3:medium"],
+	],
+	[
+		"a stored array read into a local first",
+		"contract T { address[] list; uint256 n;\nfunction f() external { uint256 end = list.length;\nfor (uint256 i; i < end; i++) { n++; } } }",
+		["3"],
+	],
+	[
+		"the same in a view is only low",
+		"contract T { address[] list;\nfunction f() external view returns (uint256 n) {\nfor (uint256 i; i < list.length; i++) { n++; } } }",
+		["3:low"],
+	],
+	[
+		"a stored counter",
+		"contract T { uint256 count; uint256 n;\nfunction f() external { uint256 i;\nwhile (i < count) { i++; n++; } } }",
+		["3"],
+	],
+	[
+		"constants, caller arrays and endless loops with a break",
+		"contract T { uint256 constant MAX = 5; uint256 immutable cap; uint256 n;\nfunction f(uint256[] calldata ids) external { for (uint256 i; i < MAX; i++) { n++; } for (uint256 i; i < cap; i++) { n++; } for (uint256 i; i < ids.length; i++) { n++; } for (;;) { break; } } }",
+		[],
+	],
+])
+
+table("weak-randomness", [
+	[
+		"a direct modulo",
+		"contract T { function f() external view returns (uint256) {\nreturn block.timestamp % 10; } }",
+		["2"],
+	],
+	[
+		"hash and modulo give one finding",
+		"contract T { function f() external view returns (uint256) {\nreturn uint256(keccak256(abi.encodePacked(block.timestamp, block.prevrandao))) % 10; } }",
+		["2"],
+	],
+	[
+		"a variable named random",
+		"contract T { uint256 seed; function f() external {\nuint256 random = block.timestamp;\nseed = block.number + random; } }",
+		["2", "3"],
+	],
+	[
+		"rand inside another word",
+		"contract T { uint256 last; function setBrandDeadline() external { last = block.timestamp; } }",
+		[],
+	],
+	[
+		"deadlines and time rounding",
+		"contract T { uint256 start; function drawWinner() external view returns (uint256) { require(block.timestamp >= start); return block.timestamp % 1 days; } }",
+		[],
+	],
+])
+
+table("delegatecall-usage", [
+	[
+		"a target the caller picks",
+		"contract T { function f(address t, bytes calldata d) external {\n(bool ok, ) = t.delegatecall(d); require(ok); } }",
+		["2:critical"],
+	],
+	[
+		"the same behind an owner check",
+		`contract T { ${OWNER} function f(address t, bytes calldata d) external { require(msg.sender == owner);\n(bool ok, ) = t.delegatecall(d); require(ok); } }`,
+		["2:high"],
+	],
+	[
+		"a stored target",
+		"contract T { address impl; function f(bytes calldata d) external {\n(bool ok, ) = impl.delegatecall(d); require(ok); } }",
+		["2:high"],
+	],
+	[
+		"itself or a fixed address",
+		"contract T { address immutable impl; function f(bytes calldata d) external {\n(bool a, ) = address(this).delegatecall(d); require(a);\n(bool b, ) = impl.delegatecall(d); require(b); } }",
+		["2:low", "3:low"],
+	],
+	[
+		"assembly in an internal function",
+		"contract T { function f(address impl) internal { assembly {\nlet ok := delegatecall(gas(), impl, 0, calldatasize(), 0, 0) } } }",
+		["2:medium"],
+	],
+	[
+		"a modifier and a free function",
+		`function g(address t) {\n(bool ok, ) = t.delegatecall(""); require(ok); }\ncontract T { modifier m(address t) {\n(bool ok, ) = t.delegatecall(""); require(ok); _; } }`,
+		["2:medium", "4:medium"],
+	],
+])
+
+table("selfdestruct-usage", [
+	[
+		"open and protected",
+		`contract T { ${OWNER}\nfunction a() external {\nselfdestruct(payable(msg.sender)); }\nfunction b() external { require(msg.sender == owner);\nselfdestruct(payable(msg.sender)); } }`,
+		["3:critical", "5:medium"],
+	],
+	[
+		"assembly",
+		"contract T { function a() external { assembly {\nselfdestruct(caller()) } } }",
+		["2:critical"],
+	],
+])
+
+table("tx-origin-auth", [
+	[
+		"a modifier",
+		`contract T { ${OWNER} modifier m() {\nrequire(tx.origin == owner); _; } }`,
+		["2:high"],
+	],
+	[
+		"a check for smart wallets",
+		"contract T { function f() external view {\nrequire(tx.origin == msg.sender); } }",
+		["2:low"],
+	],
+	[
+		"only logging it",
+		"contract T { event E(address a); function f() external { emit E(tx.origin); } }",
+		[],
+	],
+])

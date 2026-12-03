@@ -3,11 +3,11 @@
 		"target": "ES2022",
 		"module": "ESNext",
 		"moduleResolution": "Bundler",
-		"lib": ["ES2022"],
+		"lib": ["ES2023"],
 		"strict": true,
 		"noEmit": true,
 		"skipLibCheck": true,
-		"types": [],
+		"types": ["node"],
 		"resolveJsonModule": true,
 		"esModuleInterop": true,
 		"forceConsistentCasingInFileNames": true
