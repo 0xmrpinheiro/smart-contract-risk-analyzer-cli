@@ -1,6 +1,6 @@
 import { createFinding } from "../core/analyzer"
-import { type ASTNode, type FunctionCall, unwrapParens, walkAst } from "../core/ast"
-import { resolveModifier } from "../core/contract-model"
+import { type ASTNode, unwrapParens, walkAst } from "../core/ast"
+import { type CallTarget, type ContractModel, resolveModifier } from "../core/contract-model"
 import { findStop } from "../core/effects"
 import { Scope } from "../core/scope"
 import { getLowLevelCall, getWriteTargets } from "../core/syntax"
@@ -8,6 +8,10 @@ import type { Finding, FunctionMetadata, RuleDefinition } from "../core/types"
 import { type FunctionTarget, findingTarget, getFunctionTargets } from "./helpers"
 
 const REENTRANCY_GUARD_RE = /no(n|_)*reentran|reentrancy_?(guard|lock)|^_*(mutex|lock|locked)$/i
+
+/** Tokens are called with empty hands: they get no ether and rarely call back. */
+const TOKEN_CALL_RE =
+	/^(try)?(safe|force)(Transfer|TransferFrom|Approve|IncreaseAllowance|DecreaseAllowance)$/i
 
 export const externalCallBeforeStateUpdateRule: RuleDefinition = {
 	id: "external-call-before-state-update",
@@ -43,53 +47,75 @@ function isProtected({ fn, model, contract }: FunctionTarget): boolean {
 		return true
 	}
 
-	return fn.modifiers.some(({ name }) => {
-		const modifier = model && resolveModifier(model, name)
+	return modifiersOf(fn, model).some(({ name, target }) => {
 		return (
-			REENTRANCY_GUARD_RE.test(name) ||
-			(modifier !== undefined &&
-				isLock(
-					modifier.fn.node.body,
-					Scope.forFunction(modifier.model, modifier.contract, modifier.fn),
-				))
+			REENTRANCY_GUARD_RE.test(name) || (target && isLock(target.fn.node.body, scopeOf(target)))
 		)
 	})
 }
 
+function modifiersOf(
+	fn: FunctionMetadata,
+	model: ContractModel | undefined,
+): Array<{ name: string; target: CallTarget | undefined }> {
+	return fn.modifiers.map(({ name }) => ({ name, target: model && resolveModifier(model, name) }))
+}
+
+function scopeOf({ fn, contract, model }: CallTarget): Scope {
+	return Scope.forFunction(model, contract, fn)
+}
+
 /** `require(!busy); busy = true; ..; busy = false;` around the calls or around `_`. */
-function isLock(body: unknown, scope: Scope): boolean {
-	const checks: Array<{ condition: ASTNode; truth: boolean }> = []
+function isLock(root: unknown, rootScope: Scope): boolean {
+	const checks: Array<{ condition: ASTNode; truth: boolean; scope: Scope }> = []
 	const before = new Map<string, string>()
 	const after = new Map<string, string>()
 	let called = false
 
-	walkAst(body, ({ node }) => {
-		called ||= isRisky(node) || (node.type === "Identifier" && node.name === "_")
+	const scan = (body: unknown, scope: Scope, depth: number): void => {
+		walkAst(body, ({ node }) => {
+			scope.declare(node)
+			called ||= isRisky(node) || isPlaceholder(node)
 
-		const check = called ? undefined : readCheck(node, scope)
-		if (check) {
-			checks.push(check)
-		}
-
-		if (node.type === "BinaryOperation" && node.operator === "=") {
-			const name = nameOfSlot(node.left as ASTNode, scope)
-			const value = constantOf(node.right as ASTNode, scope)
-			if (name && value) {
-				;(called ? after : before).set(name, value)
+			const check = called ? undefined : readCheck(node, scope)
+			if (check) {
+				checks.push({ ...check, scope })
 			}
-		}
-	})
+
+			if (node.type === "BinaryOperation" && node.operator === "=") {
+				const name = nameOfLock(node.left as ASTNode, scope)
+				const value = constantOf(node.right as ASTNode, scope)
+				if (name && value) {
+					;(called ? after : before).set(name, value)
+				}
+			}
+
+			// `_before(); _; _after();`
+			const helper =
+				node.type === "FunctionCall" && node.arguments.length === 0 && depth < 3
+					? scope.resolve(node)?.target
+					: undefined
+			if (helper) {
+				scan(helper.fn.node.body, scopeOf(helper), depth + 1)
+			}
+		})
+	}
+	scan(root, rootScope, 0)
 
 	return [...before].some(([name, locked]) => {
 		const open = after.get(name)
 		return (
 			open !== undefined &&
 			open !== locked &&
-			checks.some(({ condition, truth }) =>
+			checks.some(({ condition, truth, scope }) =>
 				rejects(condition, truth, { name, locked, open }, scope),
 			)
 		)
 	})
+}
+
+function isPlaceholder(node: ASTNode): boolean {
+	return node.type === "Identifier" && node.name === "_"
 }
 
 /** A condition that must have the given truth value for the code to go on. */
@@ -125,8 +151,8 @@ function rejects(
 		return rejects(node.subExpression as ASTNode, !truth, lock, scope)
 	}
 
-	if (node.type === "Identifier") {
-		return nameOfSlot(node, scope) === lock.name && lock.locked === String(!truth)
+	if (node.type === "Identifier" || node.type === "IndexAccess") {
+		return nameOfLock(node, scope) === lock.name && lock.locked === String(!truth)
 	}
 
 	if (node.type !== "BinaryOperation") {
@@ -144,9 +170,9 @@ function rejects(
 		return false
 	}
 
-	const other = sides.findIndex((side) => nameOfSlot(side, scope) !== lock.name)
+	const other = sides.findIndex((side) => nameOfLock(side, scope) !== lock.name)
 	const value = other >= 0 ? constantOf(sides[other], scope) : undefined
-	const isCompared = other >= 0 && nameOfSlot(sides[1 - other], scope) === lock.name
+	const isCompared = other >= 0 && nameOfLock(sides[1 - other], scope) === lock.name
 	const mustBeEqual = (node.operator === "==") === truth
 	return isCompared && value === (mustBeEqual ? lock.open : lock.locked)
 }
@@ -164,9 +190,11 @@ function constantOf(node: ASTNode, scope: Scope): string | undefined {
 	}
 }
 
-function nameOfSlot(node: ASTNode, scope: Scope): string | undefined {
-	const slot = node.type === "Identifier" ? scope.slotOf(node) : undefined
-	return slot && slot.keys.length === 0 ? slot.variable : undefined
+/** A stored variable, or the caller's own entry in it. */
+function nameOfLock(node: ASTNode, scope: Scope): string | undefined {
+	const slot = scope.slotOf(node)
+	const isLock = slot?.variable && !slot.member && slot.keys.every((key) => key.kind === "caller")
+	return isLock ? `${slot.variable} ${slot.keys.length}` : undefined
 }
 
 /** Walks the statements in the order they run and finds a call that a write follows. */
@@ -174,8 +202,12 @@ function findRiskyCall(target: FunctionTarget): ASTNode | undefined {
 	const scope = Scope.forFunction(target.model, target.contract, target.fn)
 	let risky: ASTNode | undefined
 
-	/** Takes the calls made so far and returns the calls made after the statement. */
-	const run = (node: ASTNode, made: ASTNode[]): ASTNode[] => {
+	/** Takes the first call made so far and returns it, or the first one in the statement. */
+	const run = (node: ASTNode, made: ASTNode | undefined): ASTNode | undefined => {
+		if (risky) {
+			return made
+		}
+
 		switch (node.type) {
 			case "Block": {
 				let current = made
@@ -188,58 +220,97 @@ function findRiskyCall(target: FunctionTarget): ASTNode | undefined {
 				return run(node.block, made)
 			case "IfStatement": {
 				const before = run(node.condition as ASTNode, made)
-				const paths = [node.trueBody, node.falseBody].map((branch) => {
+				const [first, second] = [node.trueBody, node.falseBody].map((branch) => {
 					if (!branch) {
 						return before
 					}
 					const after = run(branch as ASTNode, before)
-					return findStop(branch as ASTNode, scope) ? [] : after
+					return findStop(branch as ASTNode, scope) ? undefined : after
 				})
-				return [...new Set(paths.flat())]
+				return first ?? second
 			}
 			default:
 				return visit(node, made)
 		}
 	}
 
-	const visit = (root: ASTNode, made: ASTNode[]): ASTNode[] => {
+	const visit = (root: ASTNode, made: ASTNode | undefined): ASTNode | undefined => {
 		const inner = innerStatements(root)
 		if (inner) {
-			return inner.reduce((current, part) => run(part, current), made)
+			return inner.reduce<ASTNode | undefined>((current, part) => run(part, current), made)
 		}
 
-		const current = [...made]
+		let current = made
 		let writes = false
 
 		walkAst(root, ({ node }) => {
 			scope.declare(node)
 
 			if (isRisky(node)) {
-				current.push(node)
+				current ??= node
 			} else if (node.type === "FunctionCall") {
-				const helper = summarize(node, scope, [target.fn])
-				if (helper.writes && current.length > 0) {
-					risky ??= current[0]
+				const callee = scope.resolve(node)?.target
+				const helper =
+					callee && callee.fn !== target.fn ? summarize(callee) : { calls: false, writes: false }
+				if (helper.writes) {
+					risky ??= current
 				}
 				if (helper.calls) {
-					current.push(node)
+					current ??= node
 				}
+			} else if (isAssemblyWrite(node)) {
+				risky ??= current
 			}
 
 			// `x = t.call()` writes after its call.
 			writes ||= getWriteTargets(node).some((written) => scope.slotOf(written))
 		})
 
-		if (writes && current.length > 0) {
-			risky ??= current[0]
+		if (writes) {
+			risky ??= current
 		}
 		return current
 	}
 
-	if (target.fn.node.body) {
-		run(target.fn.node.body, [])
+	let made = target.fn.node.body ? run(target.fn.node.body, undefined) : undefined
+	for (const { name, target: modifier } of modifiersOf(target.fn, target.model).reverse()) {
+		if (modifier && !/initializ/i.test(name)) {
+			made = runAfterPlaceholder(modifier, made, (call) => {
+				risky ??= call
+			})
+		}
 	}
 	return risky
+}
+
+/** The code of a modifier that runs after the function. */
+function runAfterPlaceholder(
+	modifier: CallTarget,
+	made: ASTNode | undefined,
+	report: (call: ASTNode) => void,
+): ASTNode | undefined {
+	const scope = scopeOf(modifier)
+	let isAfter = false
+	let current = made
+
+	walkAst(modifier.fn.node.body, ({ node }) => {
+		scope.declare(node)
+		if (isPlaceholder(node)) {
+			isAfter = true
+			return
+		}
+
+		const isWrite =
+			isAssemblyWrite(node) || getWriteTargets(node).some((written) => scope.slotOf(written))
+		if (isAfter && isWrite && current) {
+			report(current)
+		}
+		if (isRisky(node)) {
+			current ??= node
+		}
+	})
+
+	return current
 }
 
 /** The parts of a loop or try statement, in order. */
@@ -258,44 +329,82 @@ function innerStatements(node: ASTNode): ASTNode[] | undefined {
 
 /** staticcall cannot change state, and send forwards too little gas to re-enter. */
 function isRisky(node: ASTNode): boolean {
+	if (node.type === "AssemblyCall") {
+		return ["call", "delegatecall", "callcode"].includes(node.functionName)
+	}
+
 	const kind = getLowLevelCall(node)?.kind
 	return kind === "call" || kind === "delegatecall"
 }
 
-/** Whether a helper function makes a low-level call or changes stored state. */
-function summarize(
-	node: FunctionCall,
-	from: Scope,
-	stack: readonly FunctionMetadata[],
-): { calls: boolean; writes: boolean } {
-	const summary = { calls: false, writes: false }
-	const resolved = from.resolve(node)
-	from.budget.left -= 1
+function isAssemblyWrite(node: ASTNode): boolean {
+	return node.type === "AssemblyCall" && node.functionName === "sstore"
+}
 
-	if (!resolved || stack.includes(resolved.target.fn)) {
-		return summary
-	}
-	if (from.budget.left < 0) {
-		return { calls: true, writes: true }
-	}
+interface Summary {
+	calls: boolean
+	writes: boolean
+	callees: CallTarget[]
+}
 
-	const { fn, contract, model } = resolved.target
-	if (fn.modifiers.some(({ name }) => REENTRANCY_GUARD_RE.test(name))) {
-		return summary
+const ownSummaries = new WeakMap<FunctionMetadata, Summary>()
+const fullSummaries = new WeakMap<FunctionMetadata, Summary>()
+
+/** Whether a helper function, with everything it uses, makes a low-level call or changes state. */
+function summarize(target: CallTarget): Summary {
+	const known = fullSummaries.get(target.fn)
+	if (known) {
+		return known
 	}
 
-	const scope = Scope.forFunction(model, contract, fn, resolved.bindings, from)
-	walkAst(fn.node.body, ({ node: inner }) => {
-		scope.declare(inner)
-		summary.calls ||= isRisky(inner)
-		summary.writes ||= getWriteTargets(inner).some((written) => scope.slotOf(written))
+	const full: Summary = { calls: false, writes: false, callees: [] }
+	const queue = [target]
+	const seen = new Set([target.fn])
 
-		if (inner.type === "FunctionCall") {
-			const deeper = summarize(inner, scope, [...stack, fn])
-			summary.calls ||= deeper.calls
-			summary.writes ||= deeper.writes
+	for (const current of queue) {
+		const own = isHarmless(current) ? undefined : summarizeOwn(current)
+		full.calls ||= Boolean(own?.calls)
+		full.writes ||= Boolean(own?.writes)
+		for (const callee of own?.callees ?? []) {
+			if (!seen.has(callee.fn)) {
+				seen.add(callee.fn)
+				queue.push(callee)
+			}
+		}
+	}
+
+	fullSummaries.set(target.fn, full)
+	return full
+}
+
+/** Locked code, and token transfers written as a library. */
+function isHarmless({ fn, contract }: CallTarget): boolean {
+	return (
+		fn.modifiers.some(({ name }) => REENTRANCY_GUARD_RE.test(name)) ||
+		((contract?.kind === "library" || fn.kind === "free") && TOKEN_CALL_RE.test(fn.name))
+	)
+}
+
+function summarizeOwn(target: CallTarget): Summary {
+	const known = ownSummaries.get(target.fn)
+	if (known) {
+		return known
+	}
+
+	const summary: Summary = { calls: false, writes: false, callees: [] }
+	const scope = scopeOf(target)
+	walkAst(target.fn.node.body, ({ node }) => {
+		scope.declare(node)
+		summary.calls ||= isRisky(node)
+		summary.writes ||=
+			isAssemblyWrite(node) || getWriteTargets(node).some((written) => scope.slotOf(written))
+
+		const callee = node.type === "FunctionCall" ? scope.resolve(node)?.target : undefined
+		if (callee) {
+			summary.callees.push(callee)
 		}
 	})
 
+	ownSummaries.set(target.fn, summary)
 	return summary
 }

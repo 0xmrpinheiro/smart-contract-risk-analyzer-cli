@@ -1,5 +1,5 @@
 import { createFinding } from "../core/analyzer"
-import { type ASTNode, unwrapParens } from "../core/ast"
+import { type ASTNode, unwrapParens, walkAst } from "../core/ast"
 import { ASSIGNMENT_OPERATORS, getCallName, pathOf } from "../core/syntax"
 import type { Finding, RuleDefinition } from "../core/types"
 import { findingTarget, getFunctionTargets, isComparison, walkFunction } from "./helpers"
@@ -14,6 +14,19 @@ const RANDOM_WORDS = new Set([
 	"raffle",
 	"winner",
 	"shuffle",
+	"dna",
+	"gene",
+	"genes",
+	"trait",
+	"traits",
+	"roll",
+	"dice",
+	"coin",
+	"flip",
+	"lucky",
+	"draw",
+	"spin",
+	"guess",
 ])
 /** `lastWinnerTime` is a time, not a random number. */
 const TIME_WORDS = new Set([
@@ -30,6 +43,8 @@ const TIME_WORDS = new Set([
 	"opened",
 	"closed",
 	"date",
+	"block",
+	"close",
 ])
 const PERIOD_RE = /epoch|period|interval|duration|window|week|day|hour|length/i
 const BLOCK_MEMBERS = [
@@ -41,6 +56,8 @@ const BLOCK_MEMBERS = [
 	"gaslimit",
 	"blockhash",
 ]
+/** How often a function is read again to follow hashes through its variables. */
+const MAX_PASSES = 4
 const HASHES = ["keccak256", "sha256", "sha3"]
 const TIME_UNITS = ["seconds", "minutes", "hours", "days", "weeks", "years"]
 
@@ -62,7 +79,7 @@ export const weakRandomnessRule: RuleDefinition = {
 			const tainted = new Set<string>()
 			let known = -1
 
-			while (known < tainted.size) {
+			for (let pass = 0; pass < MAX_PASSES && known < tainted.size; pass += 1) {
 				known = tainted.size
 				walkFunction(target, ({ node, ancestors }) => {
 					const isHashed = node.type === "Identifier" && tainted.has(node.name)
@@ -136,6 +153,21 @@ function findRandomUse(
 			return {}
 		}
 
+		// `(uint160(msg.sender) ^ block.timestamp) & 7`
+		const isMask =
+			ancestor.type === "BinaryOperation" &&
+			ancestor.operator === "&" &&
+			ancestor.right.type === "NumberLiteral" &&
+			Number(ancestor.right.number) < 256
+		if (isMask && ancestor.left === child) {
+			const isMixed = ancestors
+				.slice(index)
+				.some((node) => node.type === "BinaryOperation" && node.operator === "^")
+			const only = unwrapParens(child)
+			const isXor = only.type === "BinaryOperation" && only.operator === "^"
+			return hash || isMixed || isXor ? { at: ancestor } : {}
+		}
+
 		if (ancestor.type === "BinaryOperation" && ancestor.operator === "%") {
 			const isDraw =
 				ancestor.left === child &&
@@ -180,11 +212,19 @@ function isTimeArithmetic(
 	}
 
 	const right = unwrapParens(modulo.right as ASTNode)
-	if (right.type === "NumberLiteral") {
-		const isWholeHours = Number(right.number) >= 3600 && Number(right.number) % 3600 === 0
-		if (isWholeHours || TIME_UNITS.includes(right.subdenomination ?? "")) {
-			return true
-		}
+	if (isTimeSpan(right)) {
+		return true
+	}
+
+	// `(block.timestamp / 1 days + 4) % 7`, and a list with one place for each of 256 blocks.
+	let isDivided = false
+	walkAst(modulo.left, ({ node }) => {
+		isDivided ||=
+			node.type === "BinaryOperation" && node.operator === "/" && isTimeSpan(node.right as ASTNode)
+	})
+	const size = right.type === "NumberLiteral" ? Number(right.number) : 0
+	if (isDivided || (size >= 64 && Number.isInteger(Math.log2(size)))) {
+		return true
 	}
 
 	// `uint32(block.timestamp % 2**32)` shortens a time.
@@ -206,6 +246,15 @@ function isTimeArithmetic(
 	return (
 		isEveryNthBlock || (outer.operator === "-" && unwrapParens(outer.right as ASTNode) === modulo)
 	)
+}
+
+function isTimeSpan(node: ASTNode): boolean {
+	const current = unwrapParens(node)
+	if (current.type !== "NumberLiteral") {
+		return false
+	}
+	const isWholeHours = Number(current.number) >= 3600 && Number(current.number) % 3600 === 0
+	return isWholeHours || TIME_UNITS.includes(current.subdenomination ?? "")
 }
 
 function getAssignedName(ancestor: ASTNode, child: ASTNode): string | undefined {

@@ -193,7 +193,10 @@ async function parseFile(
 	}
 
 	const content = bytes.toString("utf8").replace(/^\uFEFF/u, "")
-	let syntax: Pick<ParsedSource, "ast" | "contracts" | "freeFunctions" | "disableComments">
+	let syntax: Pick<
+		ParsedSource,
+		"ast" | "contracts" | "freeFunctions" | "usedLibraries" | "disableComments"
+	>
 
 	try {
 		syntax = parseSyntax(content)
@@ -203,7 +206,7 @@ async function parseFile(
 		return undefined
 	}
 
-	const { imports, importAliases } = await extractImports(syntax.ast, filePath, project)
+	const imports = await extractImports(syntax.ast, filePath, project)
 	const isExcluded = (options.exclude ?? []).some((pattern) => matchesGlob(pattern, relative))
 	const isOwnCode = entries.has(filePath) || !isDependency(project, filePath)
 
@@ -213,14 +216,13 @@ async function parseFile(
 		content,
 		...syntax,
 		imports,
-		importAliases,
 		isReported: !isExcluded && (isOwnCode || Boolean(options.includeDependencies)),
 	}
 }
 
 function parseSyntax(
 	content: string,
-): Pick<ParsedSource, "ast" | "contracts" | "freeFunctions" | "disableComments"> {
+): Pick<ParsedSource, "ast" | "contracts" | "freeFunctions" | "usedLibraries" | "disableComments"> {
 	const { tokens, ...ast } = parse(content, { loc: true, range: true, tokens: true })
 
 	return {
@@ -229,6 +231,7 @@ function parseSyntax(
 		freeFunctions: (ast.children as ASTNode[]).flatMap((node) =>
 			node.type === "FunctionDefinition" ? [describeFunction(node, "free")] : [],
 		),
+		usedLibraries: findUsedLibraries(ast.children as ASTNode[]),
 		disableComments: readDisableComments(tokens ?? [], content),
 	}
 }
@@ -252,24 +255,22 @@ async function extractImports(
 	ast: SourceUnit,
 	importerPath: string,
 	project: PreparedProject,
-): Promise<Pick<ParsedSource, "imports" | "importAliases">> {
+): Promise<ParsedSource["imports"]> {
 	const imports: ParsedSource["imports"] = []
-	const importAliases = new Map<string, string>()
 
 	for (const node of ast.children as ASTNode[]) {
 		if (node.type !== "ImportDirective") {
 			continue
 		}
 
-		for (const [original, alias] of node.symbolAliases ?? []) {
-			if (alias) {
-				importAliases.set(alias, original)
-			}
-		}
-
 		const resolvedPath = await resolveImportSpecifier(node.path, importerPath, project)
 		if (resolvedPath) {
-			imports.push({ specifier: node.path, resolvedPath: path.normalize(resolvedPath) })
+			imports.push({
+				specifier: node.path,
+				resolvedPath: path.normalize(resolvedPath),
+				symbols: node.symbolAliases?.map(([original, alias]) => [original, alias ?? original]),
+				unitAlias: node.unitAlias ?? undefined,
+			})
 		} else {
 			project.warnings.push({
 				kind: "unresolved-import",
@@ -279,7 +280,13 @@ async function extractImports(
 		}
 	}
 
-	return { imports, importAliases }
+	return imports
+}
+
+function findUsedLibraries(nodes: ASTNode[]): string[] {
+	return nodes.flatMap((node) =>
+		node.type === "UsingForDeclaration" && node.libraryName ? [node.libraryName] : [],
+	)
 }
 
 export function extractContracts(ast: SourceUnit): ContractMetadata[] {
@@ -294,6 +301,7 @@ export function extractContracts(ast: SourceUnit): ContractMetadata[] {
 			name: node.name,
 			kind: node.kind,
 			bases: node.baseContracts.map((base) => base.baseName.namePath),
+			usedLibraries: findUsedLibraries(node.subNodes as ASTNode[]),
 			stateVariables: [],
 			functions: [],
 			node,

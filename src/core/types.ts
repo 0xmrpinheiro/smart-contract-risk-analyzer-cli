@@ -110,6 +110,10 @@ export interface RuleDefinition {
 export interface ResolvedImport {
 	specifier: string
 	resolvedPath: string
+	/** Original name and local name, for `import { A as B }`. */
+	symbols?: Array<[original: string, local: string]>
+	/** `M` in `import "./a.sol" as M`. */
+	unitAlias?: string
 }
 
 export interface ParameterInfo {
@@ -149,6 +153,8 @@ export interface ContractMetadata {
 	name: string
 	kind: string
 	bases: string[]
+	/** Libraries named in `using L for T`. */
+	usedLibraries: string[]
 	stateVariables: StateVariableInfo[]
 	functions: FunctionMetadata[]
 	node: ContractDefinition
@@ -168,10 +174,10 @@ export interface ParsedSource {
 	content: string
 	ast: SourceUnit
 	imports: ResolvedImport[]
-	/** Local name to original name, for `import { A as B }`. */
-	importAliases: Map<string, string>
 	contracts: ContractMetadata[]
 	freeFunctions: FunctionMetadata[]
+	/** Libraries named in `using L for T` outside a contract. */
+	usedLibraries: string[]
 	disableComments: DisableComment[]
 	/** False for dependencies and excluded files: they are read but not reported. */
 	isReported: boolean

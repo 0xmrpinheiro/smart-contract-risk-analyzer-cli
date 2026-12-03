@@ -1,8 +1,11 @@
 import { createFinding } from "../core/analyzer"
 import { type ASTNode, isAstNode, unwrapParens } from "../core/ast"
-import { isMsgSender, isTxOrigin } from "../core/syntax"
+import { getCallName, isMsgSender, isTxOrigin, isZeroNumber } from "../core/syntax"
 import type { Finding, RuleDefinition } from "../core/types"
 import { findingTarget, getFunctionTargets, isComparison, walkFunction } from "./helpers"
+
+const PERMISSION_CALL_RE =
+	/^_*(is|has|can|only|check)(?=[A-Z_])(?!Contract|Human|EOA)|[oO]wner|[aA]dmin|[rR]ole|[aA]uth/
 
 export const txOriginAuthRule: RuleDefinition = {
 	id: "tx-origin-auth",
@@ -28,15 +31,27 @@ export const txOriginAuthRule: RuleDefinition = {
 
 				const compared = isComparison(node) ? findComparedOrigin(node, aliases) : undefined
 				const isLookup =
-					node.type === "IndexAccess" &&
-					isOrigin(node.index, aliases) &&
-					ancestors.some((item) => isCondition(item) || item.type === "ReturnStatement")
+					(node.type === "IndexAccess" && isOrigin(node.index, aliases)) ||
+					(node.type === "FunctionCall" &&
+						PERMISSION_CALL_RE.test(getCallName(node) ?? "") &&
+						node.arguments.some((argument) => isOrigin(argument, aliases)))
+				const isUsed =
+					isLookup &&
+					ancestors.some(
+						(item) =>
+							isCondition(item) ||
+							item.type === "ReturnStatement" ||
+							(item.type === "ExpressionStatement" && node.type === "FunctionCall"),
+					)
+				const assembly = findAssemblyCheck(node, ancestors)
+				const isZeroCheck = Boolean(compared && isZero(compared.other))
 
-				if (!compared && !isLookup) {
+				if (isZeroCheck || (!compared && !isUsed && !assembly)) {
 					return
 				}
 
-				const isCallerKindCheck = Boolean(compared && isMsgSender(compared.other))
+				const isCallerKindCheck =
+					assembly === "caller" || Boolean(compared && isMsgSender(compared.other))
 				findings.push(
 					createFinding(target.file, txOriginAuthRule, compared?.origin ?? node, {
 						...findingTarget(target),
@@ -85,6 +100,38 @@ function findComparedOrigin(
 		return { origin: left, other: right }
 	}
 	return isOrigin(right, aliases) ? { origin: right, other: left } : undefined
+}
+
+/** `address(0)` */
+function isZero(node: ASTNode): boolean {
+	const current = unwrapParens(node)
+	return (
+		isZeroNumber(current) ||
+		(current.type === "FunctionCall" &&
+			current.arguments.length === 1 &&
+			isZeroNumber(current.arguments[0] as ASTNode))
+	)
+}
+
+/** What `origin()` is compared with in assembly. */
+function findAssemblyCheck(
+	node: ASTNode,
+	ancestors: readonly ASTNode[],
+): "caller" | "other" | undefined {
+	const parent = ancestors.at(-1)
+	if (
+		node.type !== "AssemblyCall" ||
+		node.functionName !== "origin" ||
+		parent?.type !== "AssemblyCall" ||
+		!["eq", "xor", "sub"].includes(parent.functionName)
+	) {
+		return undefined
+	}
+
+	const isCaller = parent.arguments.some(
+		(item) => item.type === "AssemblyCall" && item.functionName === "caller",
+	)
+	return isCaller ? "caller" : "other"
 }
 
 function isCondition(node: ASTNode): boolean {

@@ -27,9 +27,7 @@ export const unboundedStorageLoopRule: RuleDefinition = {
 			const scope = scopeOf(target)
 
 			walkFunction(target, ({ node }) => {
-				const condition = getLoopCondition(node)
-
-				if (condition && limitsOf(condition).some((limit) => isStored(limit, node, scope))) {
+				if (findLimits(node).some((limit) => isStored(limit, node, scope))) {
 					findings.push(
 						createFinding(target.file, unboundedStorageLoopRule, node, {
 							...findingTarget(target),
@@ -56,8 +54,33 @@ function getLoopCondition(node: ASTNode): ASTNode | undefined {
 		: undefined
 }
 
+function findLimits(loop: ASTNode): ASTNode[] {
+	const condition = getLoopCondition(loop)
+	const isEndless = !condition || (condition.type === "BooleanLiteral" && condition.value)
+	if (condition && !isEndless) {
+		return limitsOf(condition)
+	}
+
+	const isLoop = ["ForStatement", "WhileStatement", "DoWhileStatement"].includes(loop.type)
+	const limits: ASTNode[] = []
+	if (isLoop) {
+		// `while (true) { if (i >= q.length) break; }`
+		walkAst((loop as { body?: unknown }).body, ({ node }) => {
+			if (node.type === "IfStatement" && endsLoop(node.trueBody as ASTNode)) {
+				limits.push(...limitsOf(node.condition as ASTNode, true))
+			}
+		})
+	}
+	return limits
+}
+
+function endsLoop(node: ASTNode): boolean {
+	const last = node.type === "Block" ? (node.statements.at(-1) as ASTNode | undefined) : node
+	return last?.type === "BreakStatement" || last?.type === "ReturnStatement"
+}
+
 /** The sides of each comparison that decide when the loop ends. */
-function limitsOf(condition: ASTNode): ASTNode[] {
+function limitsOf(condition: ASTNode, isEnd = false): ASTNode[] {
 	const node = unwrapParens(condition)
 	if (node.type !== "BinaryOperation") {
 		return []
@@ -69,13 +92,13 @@ function limitsOf(condition: ASTNode): ASTNode[] {
 	switch (node.operator) {
 		case "&&":
 		case "||":
-			return [...limitsOf(left), ...limitsOf(right)]
+			return [...limitsOf(left, isEnd), ...limitsOf(right, isEnd)]
 		case "<":
 		case "<=":
-			return [right]
+			return [isEnd ? left : right]
 		case ">":
 		case ">=":
-			return [left]
+			return [isEnd ? right : left]
 		case "==":
 		case "!=":
 			return [left, right]
@@ -91,6 +114,10 @@ function isStored(limit: ASTNode, loop: ASTNode, scope: Scope): boolean {
 	walkAst(limit, ({ node, parent, ancestors }) => {
 		// `i = cursor; i < cursor + 50` runs a fixed number of times.
 		const isStart = start !== undefined && pathOf(node) === start
+		const isList =
+			parent?.type === "MemberAccess" &&
+			parent.memberName === "length" &&
+			isFixedLength(parent, scope)
 		const isKey = [...ancestors, node].some(
 			(item, index, path) =>
 				path[index - 1]?.type === "IndexAccess" && isIndexOf(path[index - 1], item),
@@ -99,8 +126,11 @@ function isStored(limit: ASTNode, loop: ASTNode, scope: Scope): boolean {
 		const isCallee = parent?.type === "FunctionCall" && parent.expression === node
 		const isValue = ["Identifier", "MemberAccess", "IndexAccess"].includes(node.type)
 
-		if (isValue && !isStart && !isKey && !isChoice && !isCallee) {
-			stored ||= scope.originOf(node).kind === "state"
+		// A helper that returns a stored value.
+		const isGetter = node.type === "FunctionCall" && scope.returnedBy(node) !== undefined
+
+		if ((isValue || isGetter) && !isStart && !isKey && !isList && !isChoice && !isCallee) {
+			stored ||= scope.originOf(node).kind === "state" && !isFixedLength(node, scope)
 		}
 
 		// `admins.length()` of a stored set
@@ -112,6 +142,15 @@ function isStored(limit: ASTNode, loop: ASTNode, scope: Scope): boolean {
 	})
 
 	return stored
+}
+
+/** `signers.length` of `address[3] signers` */
+function isFixedLength(node: ASTNode, scope: Scope): boolean {
+	const list =
+		node.type === "MemberAccess" && node.memberName === "length" ? node.expression : undefined
+	const type =
+		list?.type === "Identifier" ? scope.model?.stateVariables.get(list.name)?.typeName : undefined
+	return type?.type === "ArrayTypeName" && type.length !== null
 }
 
 function isIndexOf(access: ASTNode, node: ASTNode): boolean {

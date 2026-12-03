@@ -1,5 +1,6 @@
 import { createFinding } from "../core/analyzer"
 import { type ASTNode, isAstNode, unwrapParens, walkAst } from "../core/ast"
+import { resolveInternalCall } from "../core/contract-model"
 import { ASSIGNMENT_OPERATORS, getLowLevelCall } from "../core/syntax"
 import type { Finding, RuleDefinition } from "../core/types"
 import { type FunctionTarget, findingTarget, getFunctionTargets, walkFunction } from "./helpers"
@@ -128,21 +129,63 @@ function mentions(root: ASTNode, name: string): boolean {
 
 function isContractValue(target: FunctionTarget, receiver: ASTNode): boolean {
 	const node = unwrapParens(receiver)
+	const isConversion =
+		node.type === "FunctionCall" &&
+		node.expression.type === "Identifier" &&
+		/^[A-Z]/.test(node.expression.name)
+	return isConversion || typeOf(target, node)?.type === "UserDefinedTypeName"
+}
 
-	if (node.type === "FunctionCall") {
-		return node.expression.type === "Identifier" && /^[A-Z]/.test(node.expression.name)
-	}
-	if (node.type !== "Identifier") {
-		return false
+/** The declared type of a variable, list entry, struct member or function result. */
+function typeOf(target: FunctionTarget, expression: ASTNode): ASTNode | undefined {
+	const node = unwrapParens(expression)
+
+	if (node.type === "Identifier") {
+		let typeName: unknown = target.model?.stateVariables.get(node.name)?.typeName
+		walkAst(target.fn.node, ({ node: current }) => {
+			if (current.type === "VariableDeclaration" && current.name === node.name) {
+				typeName = current.typeName
+			}
+		})
+		return isAstNode(typeName) ? typeName : undefined
 	}
 
-	let typeName: unknown = target.model?.stateVariables.get(node.name)?.typeName
-	walkAst(target.fn.node, ({ node: current }) => {
-		if (current.type === "VariableDeclaration" && current.name === node.name) {
-			typeName = current.typeName
-		}
-	})
-	return isAstNode(typeName) && typeName.type === "UserDefinedTypeName"
+	if (node.type === "IndexAccess") {
+		const base = typeOf(target, node.base as ASTNode)
+		return base?.type === "Mapping"
+			? (base.valueType as ASTNode)
+			: base?.type === "ArrayTypeName"
+				? (base.baseTypeName as ASTNode)
+				: undefined
+	}
+
+	if (node.type === "MemberAccess") {
+		const base = typeOf(target, node.expression as ASTNode)
+		const name = base?.type === "UserDefinedTypeName" ? base.namePath.split(".").at(-1) : undefined
+		const structs = (target.model?.lineage ?? []).flatMap(
+			({ node: contract }) => contract.subNodes as ASTNode[],
+		)
+		const found = structs.find((item) => item.type === "StructDefinition" && item.name === name)
+		const member =
+			found?.type === "StructDefinition"
+				? found.members.find((item) => item.name === node.memberName)
+				: undefined
+		return (member?.typeName as ASTNode | null | undefined) ?? undefined
+	}
+
+	if (node.type === "FunctionCall" && target.model && target.contract) {
+		const called = resolveInternalCall(
+			target.model,
+			node.expression as ASTNode,
+			node.arguments.length,
+			target.contract,
+		)?.fn.node
+		const returned =
+			called?.type === "FunctionDefinition" ? called.returnParameters?.[0] : undefined
+		return (returned?.typeName as ASTNode | null | undefined) ?? undefined
+	}
+
+	return undefined
 }
 
 function isRead(root: unknown, name: string): boolean {

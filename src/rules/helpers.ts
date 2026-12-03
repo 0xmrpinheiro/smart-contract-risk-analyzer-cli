@@ -1,7 +1,7 @@
 import type { ASTNode } from "../core/ast"
 import { walkAst } from "../core/ast"
-import type { ContractModel } from "../core/contract-model"
-import { type Effects, collectEffects } from "../core/effects"
+import type { CallTarget, ContractModel, ContractModels } from "../core/contract-model"
+import { type Effects, effectsOf } from "../core/effects"
 import { Scope } from "../core/scope"
 import type {
 	AnalysisContext,
@@ -15,6 +15,7 @@ export interface FunctionTarget {
 	/** Undefined for free functions. */
 	contract: ContractMetadata | undefined
 	model: ContractModel | undefined
+	models: ContractModels
 	fn: FunctionMetadata
 	label: string
 }
@@ -30,7 +31,14 @@ export function getFunctionTargets(context: AnalysisContext): FunctionTarget[] {
 
 		for (const fn of file.freeFunctions) {
 			if (fn.node.body) {
-				targets.push({ file, contract: undefined, model: undefined, fn, label: fn.name })
+				targets.push({
+					file,
+					contract: undefined,
+					model: undefined,
+					models: context.models,
+					fn,
+					label: fn.name,
+				})
 			}
 		}
 
@@ -45,6 +53,7 @@ export function getFunctionTargets(context: AnalysisContext): FunctionTarget[] {
 						file,
 						contract,
 						model: context.models.get(contract),
+						models: context.models,
 						fn,
 						label: `${contract.name}.${fn.name}`,
 					})
@@ -92,22 +101,11 @@ export function isComparison(node: ASTNode): boolean {
 export function openPathsTo(target: FunctionTarget): Effects[] {
 	const { model, contract, fn } = target
 	if (isExternallyReachable(target)) {
-		return openPaths(collectEffects(model, contract, fn))
+		return openPaths(effectsOf(model, contract, fn))
 	}
 
-	if (!model || fn.kind !== "function") {
-		return []
-	}
-
-	return model.lineage.flatMap((owner) =>
-		owner.functions
-			.filter(
-				(candidate) =>
-					candidate.kind === "function" &&
-					["public", "external"].includes(candidate.visibility) &&
-					reaches(model, owner, candidate, fn, new Set()),
-			)
-			.flatMap((candidate) => openPaths(collectEffects(model, owner, candidate))),
+	return (findEntries(target.models).get(fn) ?? []).flatMap((entry) =>
+		openPaths(effectsOf(entry.model, entry.contract, entry.fn)),
 	)
 }
 
@@ -115,23 +113,56 @@ function openPaths(effects: Effects): Effects[] {
 	return [...(effects.guarded ? [] : [effects]), ...effects.earlyExits]
 }
 
-function reaches(
-	model: ContractModel,
-	contract: ContractMetadata,
-	from: FunctionMetadata,
-	wanted: FunctionMetadata,
-	seen: Set<FunctionMetadata>,
-): boolean {
-	seen.add(from)
-	const scope = Scope.forFunction(model, contract, from)
-	let found = false
+const entryCache = new WeakMap<ContractModels, Map<FunctionMetadata, CallTarget[]>>()
 
-	walkAst(from.node.body, ({ node }) => {
-		const called = !found && node.type === "FunctionCall" ? scope.resolve(node)?.target : undefined
-		if (called) {
-			found =
-				called.fn === wanted ||
-				(!seen.has(called.fn) && reaches(called.model, called.contract, called.fn, wanted, seen))
+/** For every function, the public functions that reach it. */
+function findEntries(models: ContractModels): Map<FunctionMetadata, CallTarget[]> {
+	const known = entryCache.get(models)
+	if (known) {
+		return known
+	}
+
+	const entries = new Map<FunctionMetadata, CallTarget[]>()
+	for (const model of models.values()) {
+		const callees = new Map<FunctionMetadata, CallTarget[]>()
+
+		for (const contract of model.lineage) {
+			for (const fn of contract.functions) {
+				if (fn.kind !== "function" || !["public", "external"].includes(fn.visibility)) {
+					continue
+				}
+
+				const entry = { fn, contract, model }
+				const queue: CallTarget[] = [entry]
+				const seen = new Set([fn])
+				for (const current of queue) {
+					const called = callees.get(current.fn) ?? findCallees(current)
+					callees.set(current.fn, called)
+
+					for (const next of called) {
+						if (!seen.has(next.fn)) {
+							seen.add(next.fn)
+							queue.push(next)
+							entries.set(next.fn, [...(entries.get(next.fn) ?? []), entry])
+						}
+					}
+				}
+			}
+		}
+	}
+
+	entryCache.set(models, entries)
+	return entries
+}
+
+function findCallees({ fn, contract, model }: CallTarget): CallTarget[] {
+	const scope = Scope.forFunction(model, contract, fn)
+	const found: CallTarget[] = []
+
+	walkAst(fn.node.body, ({ node }) => {
+		const target = node.type === "FunctionCall" ? scope.resolve(node)?.target : undefined
+		if (target) {
+			found.push(target)
 		}
 	})
 

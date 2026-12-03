@@ -23,8 +23,18 @@ export interface Origin {
 	isForCaller?: boolean
 	/** The result of a subtraction. */
 	isDifference?: boolean
-	/** The same number for every use of one parameter. */
-	id?: number
+	/** The contract's whole balance. */
+	isWholeBalance?: boolean
+	/** A block value such as the time. Nobody chooses it, but it protects nothing either. */
+	isBlockValue?: boolean
+	/** Partly chosen by the caller, such as `stored + amount`. */
+	includesParam?: boolean
+	/** Read from what is stored for the caller. */
+	isCallerRecord?: boolean
+	/** The same for every use of one parameter, or of one part of it. */
+	id?: string
+	/** Ids of the values that were hashed or passed to make this one. */
+	madeOf?: string[]
 }
 
 /** A stored variable and the keys used to reach into it. */
@@ -32,6 +42,8 @@ export interface Slot {
 	/** Empty for a storage pointer whose variable is not known. */
 	variable: string
 	keys: Origin[]
+	/** The last struct member, such as `owner` in `pools[id].owner`. */
+	member?: string
 }
 
 interface Local {
@@ -51,7 +63,7 @@ export interface Binding {
 
 const UNKNOWN: Origin = { kind: "unknown" }
 const CALLER: Origin = { kind: "caller", isAddress: true }
-const MAX_HELPER_DEPTH = 6
+export const MAX_HELPER_DEPTH = 6
 const ARITHMETIC = ["+", "-", "*", "/", "%", "**", "<<", ">>", "|", "&", "^"]
 /** Calls that return the address that signed a message. Anyone can sign with their own key. */
 const SIGNER_CALL_RE = /^_*(ecrecover|recover|tryRecover|recoverSigner)/
@@ -60,6 +72,10 @@ let nextId = 0
 
 export function isAccount(origin: Origin): boolean {
 	return origin.kind === "caller" || Boolean(origin.isSigner)
+}
+
+function idsOf(origins: Origin[]): string[] {
+	return origins.flatMap((origin) => [...(origin.id ? [origin.id] : []), ...(origin.madeOf ?? [])])
 }
 
 /** Names that are visible inside one function. */
@@ -94,7 +110,7 @@ export class Scope {
 			if (parameter.name) {
 				nextId += 1
 				const own: Binding = {
-					origin: { kind: "param", isAddress: parameter.isAddress, id: nextId },
+					origin: { kind: "param", isAddress: parameter.isAddress, id: `${nextId}` },
 				}
 				const given = bound ? (bound[index] ?? { origin: UNKNOWN }) : own
 				scope.locals.set(parameter.name, {
@@ -225,7 +241,12 @@ export class Scope {
 
 		if (current.type === "MemberAccess") {
 			const base = this.slotOf(current.expression as ASTNode)
-			return base && base.variable === "" ? { ...base, variable: current.memberName } : base
+			if (!base) {
+				return undefined
+			}
+			return base.variable === ""
+				? { ...base, variable: current.memberName }
+				: { ...base, member: current.memberName }
 		}
 
 		if (current.type === "IndexAccess") {
@@ -297,7 +318,8 @@ export class Scope {
 
 		const variable = this.model?.stateVariables.get(name)
 		if (variable) {
-			return { kind: variable.isConstant || variable.isImmutable ? "constant" : "state" }
+			const isFixed = variable.isConstant || variable.isImmutable
+			return { kind: isFixed ? "constant" : "state", id: `stored ${name}` }
 		}
 
 		return UNKNOWN
@@ -313,13 +335,24 @@ export class Scope {
 			return CALLER
 		}
 
-		if (this.slotOf(node)) {
-			return { kind: "state" }
+		const slot = this.slotOf(node)
+		if (slot) {
+			const isCallerRecord = slot.keys.some(isAccount)
+			return { kind: "state", isCallerRecord, id: path && `stored ${path}` }
 		}
 
 		const inner = unwrapParens(
 			(node.type === "IndexAccess" ? node.base : node.expression) as ASTNode,
 		)
+
+		if (node.type === "MemberAccess" && inner.type === "Identifier") {
+			if (inner.name === "msg" && node.memberName === "data") {
+				return { kind: "param" }
+			}
+			if (inner.name === "block") {
+				return { kind: "unknown", isBlockValue: true }
+			}
+		}
 
 		// `Role.Admin`, `Config.LIMIT`
 		if (
@@ -335,10 +368,17 @@ export class Scope {
 		const base = this.originOf(inner)
 		if (base.kind === "param") {
 			const isAddress = node.type === "IndexAccess" ? base.isAddress : undefined
-			return { kind: "param", isAddress }
+			const part = node.type === "IndexAccess" ? pathOf(node.index as ASTNode) : node.memberName
+			return { kind: "param", isAddress, id: base.id && part && `${base.id}.${part}` }
 		}
 
-		return base.kind === "state" || base.kind === "call" ? { kind: base.kind } : UNKNOWN
+		if (base.kind === "self" && node.type === "MemberAccess" && node.memberName === "balance") {
+			return { kind: "unknown", isWholeBalance: true }
+		}
+
+		return base.kind === "state" || base.kind === "call"
+			? { kind: base.kind, isCallerRecord: base.isCallerRecord }
+			: UNKNOWN
 	}
 
 	private originOfArithmetic(operator: string, sides: ASTNode[]): Origin {
@@ -346,14 +386,24 @@ export class Scope {
 			return UNKNOWN
 		}
 
-		const kinds = sides.map((side) => this.originOf(side).kind)
-		if (kinds.every((kind) => kind === "constant")) {
+		const origins = sides.map((side) => this.originOf(side))
+		if (origins.every((origin) => origin.kind === "constant")) {
 			return { kind: "constant" }
 		}
 
 		// A value mixed with stored data is not simply picked by the caller.
-		const isChosen = kinds.every((kind) => kind === "param" || kind === "constant")
-		return { kind: isChosen ? "param" : "unknown", isDifference: operator === "-" }
+		const isFree = (origin: Origin): boolean =>
+			["param", "constant"].includes(origin.kind) || Boolean(origin.isBlockValue)
+		const isChosen = origins.every(isFree) && origins.some((origin) => origin.kind === "param")
+		return {
+			kind: isChosen ? "param" : "unknown",
+			isDifference: operator === "-",
+			includesParam: origins.some((origin) => origin.kind === "param" || origin.includesParam),
+			isCallerRecord: origins.some((origin) => origin.isCallerRecord),
+			isWholeBalance: origins.some((origin) => origin.isWholeBalance),
+			isBlockValue: origins.every((origin) => origin.isBlockValue || origin.kind === "constant"),
+			madeOf: idsOf(origins),
+		}
 	}
 
 	private originOfCall(node: FunctionCall): Origin {
@@ -376,11 +426,13 @@ export class Scope {
 
 		// A struct built from what the caller passed.
 		if (isType && args.some((argument) => this.originOf(argument).kind === "param")) {
-			return { kind: "param" }
+			const isForCaller = args.some((argument) => isAccount(this.originOf(argument)))
+			return { kind: "param", isForCaller }
 		}
 
 		if (SIGNER_CALL_RE.test(name)) {
-			return { kind: "call", isAddress: true, isSigner: true }
+			const madeOf = idsOf(args.map((argument) => this.originOf(argument)))
+			return { kind: "call", isAddress: true, isSigner: true, madeOf }
 		}
 
 		// `fee.toUint96()`
@@ -388,15 +440,37 @@ export class Scope {
 			return this.originOf(callee.expression as ASTNode)
 		}
 
-		if (name === "sub" && args.length > 0) {
-			return { kind: "unknown", isDifference: true }
+		// `x.add(y)` of a math library
+		const operator = { add: "+", sub: "-", mul: "*", div: "/" }[name]
+		if (operator && callee.type === "MemberAccess" && args.length > 0) {
+			return this.originOfArithmetic(operator, [callee.expression as ASTNode, args[0]])
+		}
+
+		const origins = args.map((argument) => this.originOf(argument))
+		const isForCaller = origins.some(isAccount)
+		const madeOf = idsOf(origins)
+
+		// Encoding, decoding and hashing keep what the caller chose.
+		const recoded = name === "decode" ? origins.slice(0, 1) : origins
+		const isRecoded =
+			/^(decode|encode\w*|keccak256|sha256)$/.test(name) &&
+			recoded.every((origin) => ["param", "constant"].includes(origin.kind)) &&
+			recoded.some((origin) => origin.kind === "param")
+		if (isRecoded) {
+			return { kind: "param", madeOf }
+		}
+
+		if (name === "balanceOf" && origins[0]?.kind === "self") {
+			return { kind: "call", isWholeBalance: true }
 		}
 
 		const returned = this.returnedBy(node)
 		const origin = returned?.scope.originOf(returned.expression)
-		return origin && (isAccount(origin) || ["state", "constant"].includes(origin.kind))
-			? origin
-			: { kind: "call", isForCaller: args.some((argument) => isAccount(this.originOf(argument))) }
+		const isKnown =
+			origin && (isAccount(origin) || ["state", "constant", "param"].includes(origin.kind))
+		return isKnown
+			? { ...origin, madeOf: origin.madeOf ?? madeOf }
+			: { kind: "call", isForCaller, includesParam: origin?.includesParam, madeOf }
 	}
 
 	/** The code a call runs, with what its parameters receive. */
@@ -425,10 +499,12 @@ export class Scope {
 
 		// `f({to: a, from: b})`
 		const names = node.names ?? []
-		const ordered =
+		const ordered: Array<ASTNode | undefined> =
 			names.length > 0
-				? target.fn.parameters.map(({ name }) => args[names.indexOf(name)] as ASTNode | undefined)
-				: args
+				? target.fn.parameters.map(({ name }) => args[names.indexOf(name)])
+				: target.takesReceiver && callee.type === "MemberAccess"
+					? [callee.expression as ASTNode, ...args]
+					: args
 
 		return {
 			target,

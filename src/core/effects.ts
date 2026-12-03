@@ -1,6 +1,16 @@
 import { type ASTNode, type FunctionCall, unwrapParens, walkAst } from "./ast"
 import { type ContractModel, resolveModifier } from "./contract-model"
-import { NO_PROOF, type Proof, both, comparesCallerToZero, either, readGuard } from "./guards"
+import {
+	NO_PROOF,
+	type Proof,
+	both,
+	comparesCallerToZero,
+	either,
+	nameOfSlot,
+	needsNoPayment,
+	readGuard,
+	requiresRepayment,
+} from "./guards"
 import { type Binding, type Origin, Scope, isAccount } from "./scope"
 import {
 	getCallName,
@@ -9,12 +19,18 @@ import {
 	getWriteTargets,
 	isMsgValue,
 	isZeroNumber,
+	pathOf,
 	unwrapCallee,
 } from "./syntax"
 import type { ContractMetadata, FunctionMetadata } from "./types"
 
 export interface WriteEffect {
+	/** The caller pays in the branch that does this. */
+	isPaid?: boolean
+	/** A check found that nothing was stored there yet. */
+	isNew?: boolean
 	variable: string
+	member?: string
 	keys: Origin[]
 	operator: string
 	value?: Origin
@@ -23,15 +39,21 @@ export interface WriteEffect {
 }
 
 export interface TransferEffect {
+	/** The caller pays in the branch that does this. */
+	isPaid?: boolean
 	recipient: Origin
 	source: Origin
 	amount?: Origin
 }
 
 export interface CallEffect {
+	/** The caller pays in the branch that does this. */
+	isPaid?: boolean
 	kind: "call" | "delegatecall"
 	target: Origin
 	hasParamArgument: boolean
+	/** The caller chooses which function is called. */
+	hasRawData: boolean
 }
 
 export interface Effects {
@@ -52,6 +74,8 @@ export interface Effects {
 	passesCaller: boolean
 	/** Internal calls whose code was not found, with the origins of their arguments. */
 	unresolvedCalls: Array<{ name: string; args: Origin[] }>
+	/** Ids of values that a stored list or a signature allows. */
+	approved: string[]
 	/** What happens on paths that return before a later check. */
 	earlyExits: Effects[]
 }
@@ -60,11 +84,22 @@ const MAX_DEPTH = 16
 const ALWAYS_GUARD_MODIFIER_RE = /^(initializer|reinitializer|onlyInitializing)$/
 const MODIFIER_NAME_RE =
 	/(only|owner|admin|role|auth|govern|guardian|operator|manager|minter|keeper|restricted)/i
-const GUARD_HELPER_RE = /^_*(check|only|require|authorize|enforce|validate|verify)/i
+const GUARD_HELPER_RE = /^_*(check|only|require|auth|enforce|ensure|assert|validate|verify)/i
+const NO_ACCESS_MODIFIER_RE =
+	/paus|^only(proxy|delegat|once|eoa|when|while|if|after|before|during|not|positive|valid|open|active|human|init)/i
 const GUARD_HELPER_WORD_RE =
-	/(owner|role|auth|admin|access|only|cancall|approved|permission)(?!less)/i
+	/(owner|role|auth|admin|access|only|cancall|approved|permission|govern|manager|keeper|guardian|operator|minter|caller)(?!less)/i
+const AMOUNT_RE =
+	/bal|allow|deposit|stake|share|credit|debt|reward|claim|amount|pending|owed|due|refund|bid|contribut|payment|withdraw|position|fund/i
 const PAYING_CALL_RE = /^_*(burn|burnFrom|safeBurn|spendAllowance|collect|pull)$/
+const ETHER_CALL_RE = /^(sendValue|(force|trySafe|safe)?(Safe)?Transfer(All)?ETH)$/
 const LIBRARY_RECEIVER_RE = /(safe|transfer|erc20|token|address)/i
+const SELECTORS = new Map([
+	["0x23b872dd", "transferFrom"],
+	["0xa9059cbb", "transfer"],
+	["0x095ea7b3", "approve"],
+])
+const DEBT_RE = /debt|borrow|loan|owed/i
 const LIST_WRITE_RE = /^(add|remove|set|push|grant|revoke)$/
 
 type Stop = "revert" | "return" | undefined
@@ -82,6 +117,7 @@ function newEffects(): Effects {
 		knowsCaller: false,
 		passesCaller: false,
 		unresolvedCalls: [],
+		approved: [],
 		earlyExits: [],
 	}
 }
@@ -131,12 +167,58 @@ export function collectEffects(
 		walker.statement(fn.node.body)
 	}
 
+	dropApproved(effects, effects.approved)
 	return effects
+}
+
+const rootCache = new WeakMap<ContractModel, Map<FunctionMetadata, Effects>>()
+
+/** The effects of a function that is called from outside. */
+export function effectsOf(
+	model: ContractModel | undefined,
+	contract: ContractMetadata | undefined,
+	fn: FunctionMetadata,
+): Effects {
+	if (!model) {
+		return collectEffects(model, contract, fn)
+	}
+
+	const known = rootCache.get(model) ?? new Map<FunctionMetadata, Effects>()
+	rootCache.set(model, known)
+	const effects = known.get(fn) ?? collectEffects(model, contract, fn)
+	known.set(fn, effects)
+	return effects
+}
+
+/** Removes what a stored list or a signature allows: `require(queued[hash(target, data)])`. */
+function dropApproved(effects: Effects, approved: string[]): void {
+	if (approved.length === 0) {
+		return
+	}
+
+	const isApproved = (origin: Origin | undefined): boolean =>
+		approved.some((id) => origin?.id === id || Boolean(origin?.id?.startsWith(`${id}.`)))
+	const isFree = (origin: Origin | undefined): boolean =>
+		origin?.kind === "param" && !isApproved(origin)
+
+	effects.calls = effects.calls.filter(({ target }) => !isApproved(target))
+	effects.transfers = effects.transfers.filter(
+		({ recipient, source, amount }) =>
+			isFree(recipient) ||
+			isFree(source) ||
+			isFree(amount) ||
+			![recipient, source, amount].some(isApproved),
+	)
+	effects.writes = effects.writes.filter(
+		({ keys, value }) => !isApproved(value) || keys.some((key) => isFree(key)),
+	)
 }
 
 class EffectWalker {
 	/** What a branch proves when it runs. Undefined for code that always runs. */
 	private collected: Proof | undefined
+	/** Stored variables that are known to be empty. */
+	private readonly empty = new Set<string>()
 	/** Set after `if (msg.sender != owner) return;` */
 	private restGuarded = false
 
@@ -148,13 +230,13 @@ class EffectWalker {
 	) {}
 
 	applyModifier(name: string, args: ASTNode[]): void {
-		if (ALWAYS_GUARD_MODIFIER_RE.test(name)) {
+		const { model } = this.scope
+		const target = model && resolveModifier(model, name)
+
+		if (ALWAYS_GUARD_MODIFIER_RE.test(name) && (!target || checksSomething(target.fn.node.body))) {
 			this.effects.guarded = true
 			return
 		}
-
-		const { model } = this.scope
-		const target = model && resolveModifier(model, name)
 
 		if (target) {
 			const bindings = args.map((argument) => ({
@@ -175,7 +257,7 @@ class EffectWalker {
 
 		// The code of the modifier is not available, so its name is all there is.
 		const isBaseConstructor = /^[A-Z]/.test(name)
-		if (!isBaseConstructor && MODIFIER_NAME_RE.test(name) && !/paus/i.test(name)) {
+		if (!isBaseConstructor && MODIFIER_NAME_RE.test(name) && !NO_ACCESS_MODIFIER_RE.test(name)) {
 			this.effects.guarded = true
 		}
 	}
@@ -184,6 +266,9 @@ class EffectWalker {
 	private merge(inner: Effects, certain: boolean): void {
 		if (!inner.guarded) {
 			append(this.effects, inner)
+			if (certain) {
+				this.apply({ ...NO_PROOF, approved: inner.approved })
+			}
 		} else if (certain) {
 			this.apply({ guarded: true, callerNames: [] })
 		}
@@ -194,6 +279,10 @@ class EffectWalker {
 	}
 
 	private apply(proof: Proof): void {
+		for (const name of proof.empty ?? []) {
+			this.empty.add(name)
+		}
+
 		if (this.collected) {
 			this.collected = both(this.collected, proof)
 			for (const name of proof.callerNames) {
@@ -203,6 +292,7 @@ class EffectWalker {
 		}
 
 		this.effects.guarded ||= proof.guarded
+		this.effects.approved.push(...(proof.approved ?? []))
 		for (const name of proof.callerNames) {
 			this.scope.bindToCaller(name)
 		}
@@ -243,11 +333,11 @@ class EffectWalker {
 				}
 				return
 			case "VariableDeclarationStatement":
-				this.expression(node.initialValue, "declared")
+				this.expression(node.initialValue, { use: "declared" })
 				this.scope.declare(node)
 				return
 			case "ExpressionStatement":
-				this.expression(node.expression, "discarded")
+				this.expression(node.expression, { use: "discarded" })
 				return
 			case "ReturnStatement":
 				this.expression(node.expression)
@@ -267,6 +357,9 @@ class EffectWalker {
 	private fork(scope: Scope, effects: Effects): EffectWalker {
 		const walker = new EffectWalker(scope, effects, this.stack, this.fn)
 		walker.collected = NO_PROOF
+		for (const name of this.empty) {
+			walker.empty.add(name)
+		}
 		return walker
 	}
 
@@ -293,7 +386,10 @@ class EffectWalker {
 		const whenTrue = readGuard(condition, true, this.scope)
 		const whenFalse = readGuard(condition, false, this.scope)
 		const stops = [findStop(trueBody, this.scope), falseBody && findStop(falseBody, this.scope)]
-		this.expression(condition, stops.includes("revert") ? undefined : "tested")
+		const passes = stops[0] === "revert" ? false : stops[1] === "revert" ? true : undefined
+		this.expression(condition, { use: "tested", passes })
+		this.effects.callerPays ||=
+			passes !== undefined && requiresRepayment(condition, passes, this.scope)
 
 		// `modifier m() { if (msg.sender == owner) _; }`
 		if (this.fn.kind === "modifier") {
@@ -315,7 +411,14 @@ class EffectWalker {
 		const first = this.path(trueBody, whenTrue, condition)
 		const second = falseBody
 			? this.path(falseBody, whenFalse)
-			: { proof: whenFalse, stop: undefined }
+			: { proof: whenFalse, stop: undefined, pays: false, isCovered: whenFalse.guarded }
+
+		// Someone who may skip the payment does not pay.
+		const firstIsFine = first.isCovered || needsNoPayment(condition, true, this.scope)
+		const secondIsFine = second.isCovered || needsNoPayment(condition, false, this.scope)
+		if ((first.pays || second.pays) && firstIsFine && secondIsFine) {
+			this.effects.callerPays = true
+		}
 
 		if (first.stop && second.stop) {
 			return
@@ -340,20 +443,36 @@ class EffectWalker {
 	}
 
 	/** Runs one side of an `if`. */
-	private path(body: ASTNode, known: Proof, condition?: ASTNode): { proof: Proof; stop: Stop } {
+	private path(
+		body: ASTNode,
+		known: Proof,
+		condition?: ASTNode,
+	): { proof: Proof; stop: Stop; pays: boolean; isCovered: boolean } {
 		const scope = this.scope.branch(known.callerNames)
 		const entry = new Map(scope.locals)
 		const effects = newEffects()
 		const walker = this.fork(scope, effects)
 		const stop = findStop(body, this.scope)
+		for (const name of known.empty ?? []) {
+			walker.empty.add(name)
+		}
 		walker.statement(body)
 		const proof = both(known, walker.collected ?? NO_PROOF)
+		const pays = effects.callerPays
+		const isCovered = pays || stop !== undefined || proof.guarded
+		dropApproved(effects, proof.approved ?? [])
 
 		if (stop !== "revert" && !proof.guarded) {
-			effects.callerPays ||= this.effects.callerPays
+			if (effects.callerPays) {
+				for (const effect of [...effects.writes, ...effects.transfers, ...effects.calls]) {
+					effect.isPaid = true
+				}
+			}
+			const isExit = stop === "return" && !this.collected && this.fn.kind !== "modifier"
+			effects.callerPays = isExit && (effects.callerPays || this.effects.callerPays)
 			effects.knowsCaller ||= this.effects.knowsCaller
 
-			if (stop === "return" && !this.collected && this.fn.kind !== "modifier") {
+			if (isExit) {
 				if (!this.effects.guarded) {
 					this.effects.earlyExits.push(effects)
 				}
@@ -366,10 +485,13 @@ class EffectWalker {
 			this.scope.join(scope, entry, condition)
 		}
 
-		return { proof, stop }
+		return { proof, stop, pays, isCovered }
 	}
 
-	private expression(root: unknown, use?: "discarded" | "declared" | "tested"): void {
+	private expression(
+		root: unknown,
+		{ use, passes }: { use?: "discarded" | "declared" | "tested"; passes?: boolean } = {},
+	): void {
 		walkAst(root, ({ node, parent, ancestors }) => {
 			if (ancestors.some((item) => item.type === "EmitStatement")) {
 				return
@@ -377,14 +499,14 @@ class EffectWalker {
 
 			this.recordWrites(node)
 
-			// `require(msg.value == 0)` means that nothing is paid.
-			const isZeroCheck =
-				parent?.type === "BinaryOperation" &&
-				["==", "<="].includes(parent.operator) &&
-				(isZeroNumber(parent.left as ASTNode) || isZeroNumber(parent.right as ASTNode))
 			const isOnlyCopied = use === "declared" && parent === null
-			if (this.isPaidValue(node) && !isZeroCheck && !isOnlyCopied && use !== "tested") {
-				this.effects.callerPays = true
+			if (this.isPaidValue(node) && !isOnlyCopied) {
+				const isRequired = ancestors.some(
+					(item) => item.type === "FunctionCall" && getCallName(item) === "require",
+				)
+				const truth = isRequired ? true : passes
+				const isTest = isRequired || use === "tested"
+				this.effects.callerPays ||= !isTest || (truth !== undefined && allowsPayment(parent, truth))
 			}
 
 			if (node.type === "IndexAccess") {
@@ -406,7 +528,10 @@ class EffectWalker {
 	}
 
 	private assembly(node: ASTNode): void {
-		let readsCaller = false
+		const names = callNames(node)
+		const readsCaller = names.has("caller")
+		// Storage that belongs to the caller is found by hashing the caller.
+		const hashesCaller = readsCaller && names.has("keccak256")
 		let reverts = false
 
 		walkAst(node, ({ node: current }) => {
@@ -417,29 +542,46 @@ class EffectWalker {
 					(tested.has("caller") || tested.has("sload")) && callNames(current.body).has("revert")
 			}
 
-			if (current.type !== "AssemblyCall") {
-				return
+			if (current.type === "AssemblyLocalDefinition" || current.type === "AssemblyAssignment") {
+				this.assignInAssembly(current.names[0] as ASTNode, current.expression as ASTNode | null)
 			}
 
-			const { functionName } = current
-			readsCaller ||= functionName === "caller"
-			this.effects.selfdestruct ||= ["selfdestruct", "suicide"].includes(functionName)
-
-			const value = current.arguments[1] as ASTNode | undefined
-			if (functionName === "sstore" && value?.type === "AssemblyCall") {
-				const local = this.scope.locals.get(value.functionName)
-				this.effects.writes.push({
-					variable: "",
-					keys: [],
-					operator: "=",
-					value: local?.origin,
-					isDecrease: false,
-				})
+			if (current.type === "AssemblyCall") {
+				this.assemblyCall(current.functionName, current.arguments as ASTNode[], hashesCaller)
 			}
 		})
 
 		if (readsCaller && reverts) {
 			this.apply({ guarded: true, callerNames: [] })
+		}
+	}
+
+	private assemblyCall(name: string, args: ASTNode[], hashesCaller: boolean): void {
+		this.effects.selfdestruct ||= ["selfdestruct", "suicide"].includes(name)
+
+		if (name === "sstore" && args[1] && !hashesCaller) {
+			const origins = [...callNames(args[1])].flatMap(
+				(used) => this.scope.locals.get(used)?.origin ?? [],
+			)
+			const value = origins.find((origin) => origin.kind === "param") ?? origins[0]
+			this.effects.writes.push({ variable: "", keys: [], operator: "=", value, isDecrease: false })
+		}
+
+		const target = name === "call" ? toExpression(args[1]) : undefined
+		if (target) {
+			this.effects.calls.push({
+				kind: "call",
+				target: this.scope.originOf(target),
+				hasParamArgument: false,
+				hasRawData: false,
+			})
+		}
+	}
+
+	private assignInAssembly(target: ASTNode, value: ASTNode | null): void {
+		const initial = value ? toExpression(value) : undefined
+		if (target.type === "Identifier" && initial) {
+			this.scope.assign(target.name, this.scope.originOf(initial), initial)
 		}
 	}
 
@@ -481,19 +623,58 @@ class EffectWalker {
 			const isDecrease =
 				["-=", "--", "delete"].includes(operator) ||
 				(operator === "=" && Boolean(value.origin.isZero || value.origin.isDifference))
+			const flag = nameOfSlot(slot)
 			this.effects.writes.push({
-				variable: slot.variable,
-				keys: slot.keys,
+				...slot,
+				isNew: slot.keys.length > 0 && this.empty.has(flag),
 				operator,
 				value: right ? value.origin : pushed,
 				isDecrease,
 			})
 
+			// `require(!initialized); initialized = true;`
+			if (
+				slot.keys.length === 0 &&
+				operator === "=" &&
+				!value.origin.isZero &&
+				this.empty.has(flag) &&
+				!this.isCleared(slot.variable)
+			) {
+				this.apply({ guarded: true, callerNames: [] })
+			}
+
 			if (slot.keys.some(isAccount)) {
 				this.effects.knowsCaller = true
-				this.effects.callerPays ||= isDecrease
+				// Clearing a flag or a time stamp costs nothing.
+				const isAmount = ["-=", "--"].includes(operator) || Boolean(value?.origin.isDifference)
+				const name = `${slot.variable} ${slot.member ?? ""}`
+				const isOwed = operator === "+=" && DEBT_RE.test(name)
+				this.effects.callerPays ||= isOwed || (isDecrease && (isAmount || AMOUNT_RE.test(name)))
 			}
 		})
+	}
+
+	/** True when the contract sets the variable back, as a lock does. */
+	private isCleared(variable: string): boolean {
+		return (this.scope.model?.lineage ?? []).some((contract) =>
+			contract.functions.some((fn) => {
+				let found = false
+				walkAst(fn.node.body, ({ node }) => {
+					const isClearing =
+						(node.type === "UnaryOperation" && node.operator === "delete") ||
+						(node.type === "BinaryOperation" &&
+							node.operator === "=" &&
+							Boolean(this.scope.originOf(node.right as ASTNode).isZero))
+					found ||=
+						isClearing &&
+						getWriteTargets(node).some((written) => {
+							const name = pathOf(written)?.split(".")[0]
+							return name === variable
+						})
+				})
+				return found
+			}),
+		)
 	}
 
 	private call(node: FunctionCall, certain: boolean, isDiscarded: boolean): void {
@@ -504,6 +685,7 @@ class EffectWalker {
 		if (callee.type === "Identifier" && ["require", "assert"].includes(name)) {
 			if (args[0] && certain) {
 				this.apply(readGuard(args[0], true, this.scope))
+				this.effects.callerPays ||= requiresRepayment(args[0], true, this.scope)
 			}
 			return
 		}
@@ -620,14 +802,58 @@ class EffectWalker {
 				const amount = this.scope.originOf(value)
 				this.effects.transfers.push({ recipient: target, source, amount })
 			}
+			this.encodedTransfer(call.args[0])
 			this.effects.calls.push({
 				kind: call.kind,
 				target,
 				hasParamArgument: origins.some((origin) => origin.kind === "param"),
+				hasRawData: this.isRawData(node.arguments[0] as ASTNode | undefined, origins[0]),
 			})
 		}
 
 		return true
+	}
+
+	/** `token.call(abi.encodeWithSelector(IERC20.transfer.selector, to, amount))` */
+	private encodedTransfer(data: ASTNode | undefined): void {
+		const current = data && unwrapParens(data)
+		if (
+			current?.type !== "FunctionCall" ||
+			!/^encode(With|Call)/.test(getCallName(current) ?? "")
+		) {
+			return
+		}
+
+		const [selector, ...rest] = current.arguments as ASTNode[]
+		const text =
+			selector?.type === "StringLiteral"
+				? selector.value
+				: selector?.type === "MemberAccess"
+					? (pathOf(selector) ?? "")
+					: selector?.type === "NumberLiteral"
+						? (SELECTORS.get(selector.number.toLowerCase()) ?? "")
+						: ""
+		const args = rest.flatMap((item) =>
+			item.type === "TupleExpression" && item.components.length > 1
+				? (item.components as ASTNode[])
+				: [item],
+		)
+		const [first, second, third] = args.map((argument) => this.scope.originOf(argument))
+
+		if (/transferFrom/.test(text) && second) {
+			this.effects.callerPays ||= first.kind === "caller"
+			this.effects.transfers.push({ recipient: second, source: first, amount: third })
+		} else if (/transfer|mint|approve/i.test(text) && first) {
+			this.effects.transfers.push({ recipient: first, source: { kind: "self" }, amount: second })
+		}
+	}
+
+	private isRawData(data: ASTNode | undefined, origin: Origin | undefined): boolean {
+		const current = data && unwrapParens(data)
+		return (
+			origin?.kind === "param" &&
+			!(current?.type === "FunctionCall" && /^encode/.test(getCallName(current) ?? ""))
+		)
 	}
 
 	/** Ether and token transfers, with the receiving and paying address of each. */
@@ -640,8 +866,20 @@ class EffectWalker {
 			return true
 		}
 
-		if (["safeTransferETH", "sendValue"].includes(name) && origins.length === 2) {
-			return pay(origins[0], origins[1])
+		if (
+			ETHER_CALL_RE.test(name) &&
+			origins.length >= 1 &&
+			!this.scope.model?.lineage.some((contract) =>
+				contract.functions.some((fn) => fn.name === name),
+			)
+		) {
+			if (callee.type === "MemberAccess" && origins.length === 1 && name === "sendValue") {
+				return pay(this.scope.originOf(callee.expression as ASTNode), origins[0])
+			}
+			return pay(
+				origins[0],
+				/All/.test(name) ? { kind: "unknown", isWholeBalance: true } : origins[1],
+			)
 		}
 
 		// Inside the contract, `transfer(..)` without a receiver is its own function.
@@ -661,7 +899,10 @@ class EffectWalker {
 			!this.scope.model?.stateVariables.has(receiver.name)
 		const moved = viaLibrary ? origins.slice(1) : origins
 
-		if (["transfer", "safeTransfer", "mint", "safeMint"].includes(name) && moved.length >= 2) {
+		if (
+			["transfer", "safeTransfer", "mint", "safeMint", "safeTransferAll"].includes(name) &&
+			moved.length >= (name === "safeTransferAll" ? 1 : 2)
+		) {
 			return pay(moved[0], moved[1])
 		}
 
@@ -695,6 +936,54 @@ function isOptional(node: ASTNode, ancestors: readonly ASTNode[]): boolean {
 	}
 
 	return false
+}
+
+/** Simple assembly written as an expression: names, `caller()`, `eq(a, b)` and `iszero(..)`. */
+function toExpression(node: ASTNode | undefined): ASTNode | undefined {
+	if (node?.type !== "AssemblyCall") {
+		return undefined
+	}
+
+	const args = (node.arguments as ASTNode[]).map(toExpression)
+	if (node.functionName === "caller") {
+		const expression = { type: "Identifier", name: "msg" }
+		return { type: "MemberAccess", expression, memberName: "sender" } as ASTNode
+	}
+	if (node.functionName === "eq" && args[0] && args[1]) {
+		const operation = { type: "BinaryOperation", operator: "==", left: args[0], right: args[1] }
+		return operation as ASTNode
+	}
+	if (node.functionName === "iszero" && args[0]) {
+		const operation = { type: "UnaryOperation", operator: "!", subExpression: args[0] }
+		return operation as ASTNode
+	}
+	return args.length === 0
+		? ({ type: "Identifier", name: node.functionName } as ASTNode)
+		: undefined
+}
+
+/** False for `require(msg.value == 0)` and other tests that only pass without a payment. */
+function allowsPayment(test: ASTNode | null, truth: boolean): boolean {
+	if (test?.type !== "BinaryOperation" || !isZeroNumber(unwrapParens(test.right as ASTNode))) {
+		const isBelowOne =
+			test?.type === "BinaryOperation" &&
+			test.right.type === "NumberLiteral" &&
+			test.right.number === "1" &&
+			["<", ">="].includes(test.operator)
+		return !isBelowOne || (test.operator === ">=") === truth
+	}
+	return ["!=", ">"].includes(test.operator) === truth
+}
+
+function checksSomething(body: unknown): boolean {
+	let found = false
+	walkAst(body, ({ node }) => {
+		found ||=
+			node.type === "IfStatement" ||
+			node.type === "InlineAssemblyStatement" ||
+			(node.type === "FunctionCall" && node.expression.type === "Identifier")
+	})
+	return found
 }
 
 function callNames(root: unknown): Set<string> {

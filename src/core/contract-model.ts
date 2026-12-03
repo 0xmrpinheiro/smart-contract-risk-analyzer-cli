@@ -10,6 +10,10 @@ export interface ContractModel {
 	stateVariables: Map<string, StateVariableInfo>
 	/** Finds the model of a library that this contract's file can see. */
 	findLibrary(name: string): ContractModel | undefined
+	/** Finds a function outside contracts that this contract's file can see. */
+	findFreeFunction(name: string, argumentCount: number): FunctionMetadata | undefined
+	/** Libraries whose functions can be called on values. */
+	usedLibraries: string[]
 }
 
 export type ContractModels = Map<ContractMetadata, ContractModel>
@@ -47,19 +51,51 @@ export function buildContractModels(parsedFiles: ParsedSource[]): ContractModels
 		return queue
 	}
 
-	const resolveBase = (baseName: string, file: ParsedSource): ContractMetadata | undefined => {
-		const localName = baseName.split(".").at(-1) ?? baseName
-		const name = file.importAliases.get(localName) ?? localName
-		const nearest = file.contracts.find((contract) => contract.name === localName)
-
-		if (nearest) {
-			return nearest
+	/** Follows the imports of a file to the declaration a name stands for. */
+	const lookup = <T>(
+		file: ParsedSource,
+		name: string,
+		pick: (file: ParsedSource, name: string) => T | undefined,
+		seen = new Set<ParsedSource>(),
+	): T | undefined => {
+		const own = pick(file, name)
+		if (own || seen.has(file)) {
+			return own
 		}
+		seen.add(file)
 
-		for (const candidate of closureOf(file)) {
-			const found = candidate.contracts.find((contract) => contract.name === name)
+		const [first, ...rest] = name.split(".")
+		for (const { resolvedPath, symbols, unitAlias } of file.imports) {
+			const imported = byPath.get(resolvedPath)
+			const inside = symbols
+				? symbols.find(([, local]) => local === name)?.[0]
+				: unitAlias
+					? unitAlias === first && rest.length > 0
+						? rest.join(".")
+						: undefined
+					: name
+			const found = imported && inside ? lookup(imported, inside, pick, seen) : undefined
 			if (found) {
 				return found
+			}
+		}
+
+		return undefined
+	}
+
+	const resolveBase = (name: string, file: ParsedSource): ContractMetadata | undefined => {
+		const byName = (source: ParsedSource, wanted: string): ContractMetadata | undefined =>
+			source.contracts.find((contract) => contract.name === wanted)
+		const found = lookup(file, name, byName)
+		if (found) {
+			return found
+		}
+
+		const simpleName = name.split(".").at(-1) ?? name
+		for (const candidate of closureOf(file)) {
+			const match = byName(candidate, simpleName)
+			if (match) {
+				return match
 			}
 		}
 
@@ -126,6 +162,23 @@ export function buildContractModels(parsedFiles: ParsedSource[]): ContractModels
 				const found = file && resolveBase(name, file)
 				return found?.kind === "library" ? models.get(found) : undefined
 			},
+			findFreeFunction(name, argumentCount) {
+				const file = owner.get(contract)
+				return (
+					file &&
+					lookup(file, name, (source, wanted) =>
+						source.freeFunctions.find(
+							(fn) => fn.name === wanted && fn.parameters.length === argumentCount,
+						),
+					)
+				)
+			},
+			usedLibraries: [
+				...new Set([
+					...lineage.flatMap((item) => item.usedLibraries),
+					...(owner.get(contract)?.usedLibraries ?? []),
+				]),
+			],
 		})
 	}
 
@@ -159,6 +212,8 @@ export interface CallTarget {
 	fn: FunctionMetadata
 	contract: ContractMetadata
 	model: ContractModel
+	/** Called on a value that becomes the first argument: `value.f(x)`. */
+	takesReceiver?: boolean
 }
 
 /** Finds the function a call inside the contract runs: `f()`, `super.f()` or `Base.f()`. */
@@ -175,24 +230,24 @@ export function resolveInternalCall(
 
 	if (callee.type === "Identifier") {
 		name = callee.name
-	} else if (callee.type === "MemberAccess" && callee.expression.type === "Identifier") {
+	} else if (callee.type === "MemberAccess") {
 		name = callee.memberName
-		const receiver = callee.expression.name
+		const receiver = callee.expression.type === "Identifier" ? callee.expression.name : ""
 
 		if (receiver === "super") {
 			candidates = model.lineage.slice(model.lineage.indexOf(from) + 1)
 		} else {
-			const index = model.lineage.findIndex((contract) => contract.name === receiver)
-			const library =
-				index < 0 && !model.stateVariables.has(receiver) ? model.findLibrary(receiver) : undefined
+			const isValue = receiver === "" || receiver === "this" || model.stateVariables.has(receiver)
+			const index = isValue ? -1 : model.lineage.findIndex((contract) => contract.name === receiver)
+			const library = isValue || index >= 0 ? undefined : model.findLibrary(receiver)
 
 			if (library) {
 				candidates = library.lineage
 				owner = library
-			} else if (index < 0 || model.stateVariables.has(receiver)) {
-				return undefined
-			} else {
+			} else if (index >= 0) {
 				candidates = model.lineage.slice(index)
+			} else {
+				return resolveOnValue(model, name, argumentCount)
 			}
 		}
 	} else {
@@ -223,7 +278,34 @@ export function resolveInternalCall(
 		}
 	}
 
+	if (!withoutBody && callee.type === "Identifier") {
+		const fn = model.findFreeFunction(name, argumentCount)
+		return fn && { fn, contract: from, model }
+	}
+
 	return withoutBody
+}
+
+/** `value.f(x)` with `using L for T`, when only one library function fits. */
+function resolveOnValue(
+	model: ContractModel,
+	name: string,
+	argumentCount: number,
+): CallTarget | undefined {
+	const found = model.usedLibraries.flatMap((libraryName) => {
+		const library = model.findLibrary(libraryName)
+		const functions = library?.contract.functions.filter(
+			(fn) => fn.name === name && fn.node.body && fn.parameters.length === argumentCount + 1,
+		)
+		return (functions ?? []).map((fn) => ({ fn, library: library as ContractModel }))
+	})
+
+	if (found.length !== 1) {
+		return undefined
+	}
+
+	const [{ fn, library }] = found
+	return { fn, contract: library.contract, model: library, takesReceiver: true }
 }
 
 export function resolveModifier(model: ContractModel, name: string): CallTarget | undefined {
