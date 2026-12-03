@@ -16,7 +16,8 @@ pnpm docs:examples
 ## Project layout
 
 - `src/cli`: command wiring and process-facing behavior
-- `src/core`: project detection, parsing, import resolution, config, contract model, and shared types
+- `src/core`: project detection, parsing, import resolution, config, suppression comments,
+  contract model, and shared types
 - `src/rules`: heuristic risk rules
 - `src/reporters`: text, JSON, and HTML outputs
 - `test/fixtures`: Solidity fixture projects for integration coverage
