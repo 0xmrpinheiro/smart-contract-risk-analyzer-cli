@@ -1,5 +1,5 @@
-import type { AnalysisResult, Finding } from "../core/types"
-import { escapeHtml, groupFindingsByContract } from "../core/utils"
+import type { AnalysisResult, AnalysisWarning, Finding } from "../core/types"
+import { describeWarning, escapeHtml, groupFindingsByContract, isNotice } from "../core/utils"
 
 export function renderHtmlReport(result: AnalysisResult): string {
 	const groupedFindings = groupFindingsByContract(result.findings)
@@ -179,7 +179,7 @@ export function renderHtmlReport(result: AnalysisResult): string {
           <div class="meta">
             <span class="pill">Target: ${escapeHtml(result.target)}</span>
             <span class="pill">Project: ${escapeHtml(result.projectType)}</span>
-            <span class="pill">Version: ${escapeHtml(result.version)}</span>
+            <span class="pill">Version: ${escapeHtml(result.version)}</span>${renderPills(result)}
           </div>
         </div>
         <div class="metrics">
@@ -198,7 +198,7 @@ export function renderHtmlReport(result: AnalysisResult): string {
         <button type="button" data-filter="low">Low</button>
       </section>
       ${renderWarnings(result)}
-      ${result.findings.length === 0 ? renderEmptyState() : groupedFindings.map(renderGroup).join("\n")}
+      ${result.findings.length === 0 ? renderEmptyState(result) : groupedFindings.map(renderGroup).join("\n")}
       <section class="limitations">
         <strong>Limitations / false positives:</strong>
         <p>
@@ -233,18 +233,50 @@ export function renderHtmlReport(result: AnalysisResult): string {
 }
 
 function renderWarnings(result: AnalysisResult): string {
-	if (result.complete) {
-		return ""
-	}
+	const problems = result.warnings.filter((warning) => !isNotice(warning))
+	const notices = result.warnings.filter(isNotice)
 
-	const items = result.warnings
-		.map((warning) => `<li>${escapeHtml(warning.file)}: ${escapeHtml(warning.detail)}</li>`)
-		.join("\n")
-	return `<section class="limitations"><strong>Analysis incomplete: some code could not be read.</strong><ul>${items}</ul></section>`
+	return [
+		result.complete
+			? ""
+			: renderWarningList("Analysis incomplete: some code could not be read or checked.", problems),
+		notices.length > 0 ? renderWarningList("Nested projects were found.", notices) : "",
+	].join("")
 }
 
-function renderEmptyState(): string {
-	return `<section class="empty"><strong>No findings</strong><p>No findings matched the selected severity filter.</p></section>`
+function renderWarningList(title: string, warnings: AnalysisWarning[]): string {
+	const items = warnings
+		.map((warning) => `<li>${escapeHtml(describeWarning(warning))}</li>`)
+		.join("\n")
+	return `<section class="limitations"><strong>${title}</strong><ul>${items}</ul></section>`
+}
+
+function renderPills(result: AnalysisResult): string {
+	const texts: string[] = []
+
+	if (result.config) {
+		texts.push(`Config: ${result.config}`)
+	}
+	if (result.suppressed > 0) {
+		texts.push(`Suppressed by comments: ${result.suppressed}`)
+	}
+	if (result.findings.length < result.summary.total) {
+		texts.push(`Showing ${result.findings.length} of ${result.summary.total} findings`)
+	}
+
+	return texts.map((text) => `\n            <span class="pill">${escapeHtml(text)}</span>`).join("")
+}
+
+function renderEmptyState(result: AnalysisResult): string {
+	let reason = "The rules did not report anything."
+
+	if (result.summary.total > 0) {
+		reason = "No findings matched the selected severity filter."
+	} else if (result.suppressed > 0) {
+		reason = "All findings were suppressed by comments."
+	}
+
+	return `<section class="empty"><strong>No findings</strong><p>${reason}</p></section>`
 }
 
 function renderGroup([groupName, findings]: [string, Finding[]]): string {
