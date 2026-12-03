@@ -5,46 +5,7 @@ import { describe, expect, test } from "vitest"
 
 import { runCli } from "../src/cli/program"
 import { matchesGlob } from "../src/core/glob"
-import { withTempProject } from "./helpers"
-
-const BAD = "contract Bad {\nfunction kill() external {\nselfdestruct(payable(msg.sender)); } }"
-const WARN = "contract Warn {\nuint256 fee;\nfunction setFee(uint256 f) external { fee = f; } }"
-
-async function run(
-	files: Record<string, string>,
-	args: string[],
-): Promise<{ code: number; stdout: string; stderr: string; ids: string[] }> {
-	let outcome = { code: -1, stdout: "", stderr: "", ids: [] as string[] }
-
-	await withTempProject({ ".git/HEAD": "", ...files }, async (root) => {
-		let stdout = ""
-		let stderr = ""
-		const io = {
-			cwd: () => root,
-			stdout: (text: string) => {
-				stdout += text
-			},
-			stderr: (text: string) => {
-				stderr += text
-			},
-		}
-		const code = await runCli(["analyze", ...args, "--format", "json"], io)
-		const ids = stdout.startsWith("{")
-			? JSON.parse(stdout).findings.map(
-					(finding: { ruleId: string; location: { relativePath: string } }) =>
-						`${finding.location.relativePath} ${finding.ruleId}`,
-				)
-			: []
-		outcome = { code, stdout, stderr, ids: ids.sort() }
-	})
-
-	return outcome
-}
-
-const BAD_IDS = (file: string): string[] => [
-	`${file} missing-access-control`,
-	`${file} selfdestruct-usage`,
-]
+import { BAD, BAD_IDS, WARN, run, withTempProject } from "./helpers"
 
 describe("command line", () => {
 	test("analyzes the current folder by default", async () => {
@@ -223,6 +184,51 @@ describe("suppression comments", () => {
 		["", "// scra-disable-next-line"],
 	])("%s %s does not hide it", async (before, after) => {
 		expect((await run(kill(before, after), [])).ids).toEqual(["a.sol selfdestruct-usage"])
+	})
+})
+
+describe("suppression comments must be line comments", () => {
+	const kill = (line: string, end = "\n"): Record<string, string> => ({
+		"a.sol": ["contract Bad {", "function kill() external {", line, "} }"].join(end),
+	})
+	const CALL = "selfdestruct(payable(msg.sender));"
+	const hides = async (files: Record<string, string>): Promise<boolean> =>
+		!(await run(files, [])).ids.includes("a.sol selfdestruct-usage")
+
+	test.each([
+		`string memory s = "// scra-disable-line selfdestruct-usage "; ${CALL}`,
+		`string memory s = unicode'// scra-disable-line selfdestruct-usage '; ${CALL}`,
+		`/* // scra-disable-line selfdestruct-usage */ ${CALL}`,
+		`/*\n// scra-disable-next-line\n*/ ${CALL}`,
+		`string memory s = "\\"// scra-disable-line selfdestruct-usage "; ${CALL}`,
+		`// scra-disable-next-line -- selfdestruct-usage\n\n${CALL}`,
+		`// scra-disable-next-line selfdestruct\n${CALL}`,
+		`// scra-disable-next-line weak-randomness -- selfdestruct-usage\n${CALL}`,
+		`// scra-disable-next-lines\n${CALL}`,
+	])("%s does not hide the finding", async (line) => {
+		expect(await hides(kill(line))).toBe(false)
+	})
+
+	test.each([
+		`${CALL} // scra-disable-line`,
+		`string memory s = "//"; ${CALL} // scra-disable-line`,
+		`${CALL} /* x */ // scra-disable-line selfdestruct-usage,weak-randomness`,
+		`// scra-disable-next-line selfdestruct-usage , weak-randomness\n${CALL}`,
+		`// scra-disable-next-line selfdestruct-usage--planned\n${CALL}`,
+		`// scra-disable-next-line -- weak-randomness\n${CALL}`,
+		`// \u{1F600}\n// scra-disable-next-line\n${CALL}`,
+	])("%s hides it", async (line) => {
+		expect(await hides(kill(line))).toBe(true)
+	})
+
+	test("count lines that end with CR alone", async () => {
+		expect(await hides(kill(`// scra-disable-next-line\r${CALL}`, "\r"))).toBe(true)
+		expect(await hides(kill(`// scra-disable-next-line\r\r${CALL}`, "\r"))).toBe(false)
+	})
+
+	test("may be in the first line of a file with a byte order mark", async () => {
+		const source = `// scra-disable-next-line\ncontract Bad { function kill() external { ${CALL} } }`
+		expect((await run({ "a.sol": `\uFEFF${source}` }, [])).ids).toEqual([])
 	})
 })
 

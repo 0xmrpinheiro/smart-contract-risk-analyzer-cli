@@ -1,4 +1,5 @@
 import type { Finding, Severity, SummaryCounts, TriggeredRuleSummary } from "./types"
+import { compareText } from "./utils"
 
 const severityRank: Record<Severity, number> = {
 	low: 0,
@@ -40,14 +41,14 @@ export function sortFindings(findings: Finding[]): Finding[] {
 		}
 
 		if (left.location.relativePath !== right.location.relativePath) {
-			return left.location.relativePath.localeCompare(right.location.relativePath)
+			return compareText(left.location.relativePath, right.location.relativePath)
 		}
 
 		if (left.location.line !== right.location.line) {
 			return left.location.line - right.location.line
 		}
 
-		return left.ruleId.localeCompare(right.ruleId)
+		return compareText(left.ruleId, right.ruleId)
 	})
 }
 
@@ -73,6 +74,6 @@ export function summarizeTriggeredRules(findings: Finding[]): TriggeredRuleSumma
 
 	return [...groups.values()].sort((left, right) => {
 		const severityDelta = compareSeverity(right.severity, left.severity)
-		return severityDelta !== 0 ? severityDelta : left.ruleId.localeCompare(right.ruleId)
+		return severityDelta !== 0 ? severityDelta : compareText(left.ruleId, right.ruleId)
 	})
 }
