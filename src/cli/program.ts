@@ -4,11 +4,23 @@ import path from "node:path"
 import { Command, CommanderError, Option } from "commander"
 
 import { analyzeTarget } from "../core/analyzer"
-import { CONFIG_FILE, type ScraConfig, assertRuleIds, loadConfig } from "../core/config"
-import { DEFAULT_FAIL_ON, DEFAULT_MIN_SEVERITY, SEVERITY_LEVELS } from "../core/constants"
-import { AnalysisFailure } from "../core/errors"
-import { prepareProject } from "../core/project"
+import {
+	CONFIG_FILE,
+	EMPTY_CONFIG,
+	assertRuleIds,
+	findConfigFile,
+	loadConfig,
+} from "../core/config"
+import {
+	DEFAULT_FAIL_ON,
+	DEFAULT_MIN_SEVERITY,
+	SEVERITY_LEVELS,
+	TOOL_VERSION,
+} from "../core/constants"
+import { AnalysisFailure, errorCode } from "../core/errors"
+import { realPath } from "../core/project"
 import type { ProjectType, Severity } from "../core/types"
+import { describeWarning, escapeControls, isNotice, isSolidityFile } from "../core/utils"
 import { renderHtmlReport } from "../reporters/html"
 import { renderJsonReport } from "../reporters/json"
 import { renderRulesList, renderTextReport } from "../reporters/text"
@@ -18,6 +30,8 @@ export interface CliIo {
 	cwd: () => string
 	stdout: (message: string) => void
 	stderr: (message: string) => void
+	/** True when stdout is a terminal. */
+	isTerminal?: boolean
 }
 
 interface AnalyzeCliOptions {
@@ -44,6 +58,7 @@ const DEFAULT_IO: CliIo = {
 	cwd: () => process.cwd(),
 	stdout: (message) => process.stdout.write(message),
 	stderr: (message) => process.stderr.write(message),
+	isTerminal: process.stdout.isTTY,
 }
 
 export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<number> {
@@ -56,11 +71,13 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 		.showHelpAfterError()
 		.configureOutput({
 			writeOut: (value: string) => io.stdout(value),
-			writeErr: (value: string) => io.stderr(value),
+			writeErr: (value: string) => io.stderr(value.split("\n").map(escapeControls).join("\n")),
 		})
+		.version(TOOL_VERSION)
 		.exitOverride()
 
-	program
+	const configFlags = new Set<string>()
+	const analyze = program
 		.command("analyze")
 		.description("Analyze a Solidity file or project directory.")
 		.argument("[target]", "File or directory to analyze", ".")
@@ -85,24 +102,36 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 			).choices([...SEVERITY_LEVELS]),
 		)
 		.option("--include-deps", "Also report findings in dependencies")
+		.option("--no-include-deps", "Do not report them, even if the config file says so")
 		.option("--strict", "Return exit code 2 when an import or file cannot be read")
 		.option("--disable <rule-id>", "Switch off a rule (repeatable)", collect)
-		.option("--exclude <glob>", "Do not report matching files (repeatable)", collect)
-		.option("--config <path>", `Config file (default: ${CONFIG_FILE} in the project root)`)
+		.option(
+			"--exclude <glob>",
+			"Do not report matching files (repeatable, adds to the config file)",
+			collect,
+		)
+		.option("--config <path>", `Config file (default: the nearest ${CONFIG_FILE})`)
 		.option("--no-config", "Ignore the config file")
 		.option("--json <path>", "Write the JSON report to a file")
 		.option("--html <path>", "Write the HTML report to a file")
 		.option("--no-color", "Disable ANSI colors in text output")
 		.action(async (target: string, options: AnalyzeCliOptions) => {
+			if (configFlags.size > 1) {
+				throw new AnalysisFailure("usage", "--config and --no-config cannot be used together.")
+			}
 			exitCode = await handleAnalyze(target, options, io)
 		})
+
+	for (const name of ["config", "no-config"]) {
+		analyze.on(`option:${name}`, () => configFlags.add(name))
+	}
 
 	program
 		.command("rules")
 		.description("List all built-in rules.")
 		.option("--no-color", "Disable ANSI colors in text output")
 		.action((options: { color: boolean }) => {
-			io.stdout(renderRulesList(builtInRules, options.color !== false))
+			io.stdout(renderRulesList(builtInRules, wantsColor(options.color, io)))
 		})
 
 	try {
@@ -110,7 +139,7 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 		return exitCode
 	} catch (error) {
 		if (error instanceof AnalysisFailure) {
-			io.stderr(`${error.message}\n`)
+			io.stderr(`${escapeControls(error.message)}\n`)
 			return error.exitCode
 		}
 
@@ -118,13 +147,36 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 			return error.exitCode === 1 ? 2 : error.exitCode
 		}
 
-		const message = error instanceof Error ? error.message : String(error)
-		io.stderr(`Unexpected error: ${message}\n`)
+		io.stderr(`Unexpected error: ${escapeControls(describeError(error))}\n`)
 		if (process.env.SCRA_DEBUG && error instanceof Error) {
 			io.stderr(`${error.stack}\n`)
 		}
 		return 2
 	}
+}
+
+function describeError(error: unknown): string {
+	if (!(error instanceof Error)) {
+		return String(error)
+	}
+
+	// The message of a file error contains an absolute path.
+	return "syscall" in error ? errorCode(error) : error.message
+}
+
+/** `--no-color` wins, then FORCE_COLOR, then NO_COLOR. Otherwise only a terminal gets colors. */
+function wantsColor(option: boolean, io: CliIo): boolean {
+	const { FORCE_COLOR, NO_COLOR } = process.env
+
+	if (!option) {
+		return false
+	}
+
+	if (FORCE_COLOR) {
+		return FORCE_COLOR !== "0"
+	}
+
+	return !NO_COLOR && Boolean(io.isTerminal)
 }
 
 function normalizeUserArgv(argv: string[]): string[] {
@@ -143,7 +195,9 @@ async function handleAnalyze(
 	io: CliIo,
 ): Promise<number> {
 	const targetPath = path.resolve(io.cwd(), target)
-	const config = await readConfig(targetPath, options, io)
+	await assertReportPaths(options, io.cwd())
+	const configPath = await findConfig(targetPath, options, io)
+	const config = configPath ? await loadConfig(configPath, RULE_IDS) : EMPTY_CONFIG
 	const rules = new Map(config.rules)
 	const disabled = options.disable ?? []
 	assertRuleIds(disabled, RULE_IDS, "--disable")
@@ -162,18 +216,23 @@ async function handleAnalyze(
 			exclude: [...config.exclude, ...(options.exclude ?? [])],
 			includeDependencies: options.includeDeps ?? config.includeDependencies ?? false,
 			rules,
+			configPath,
 		},
 		builtInRules,
 	)
 
 	const { result } = execution
 	const jsonReport = renderJsonReport(result)
-	io.stdout(options.format === "json" ? jsonReport : renderTextReport(result, options.color))
+	io.stdout(
+		options.format === "json"
+			? jsonReport
+			: renderTextReport(result, wantsColor(options.color, io)),
+	)
 
-	// The text report lists the warnings itself.
-	if (options.format === "json") {
-		for (const warning of result.warnings) {
-			io.stderr(`warning: ${warning.file}: ${warning.detail}\n`)
+	for (const warning of result.warnings) {
+		// The text report already lists the problems. A notice is easy to miss there.
+		if (options.format === "json" || isNotice(warning)) {
+			io.stderr(`warning: ${escapeControls(describeWarning(warning))}\n`)
 		}
 	}
 
@@ -193,21 +252,43 @@ async function handleAnalyze(
 	return execution.hasFailingFindings ? 1 : 0
 }
 
-async function readConfig(
+async function findConfig(
 	targetPath: string,
 	options: AnalyzeCliOptions,
 	io: CliIo,
-): Promise<ScraConfig> {
+): Promise<string | undefined> {
 	if (options.config === false) {
-		return { exclude: [], rules: new Map() }
+		return undefined
 	}
 
-	if (typeof options.config === "string") {
-		return loadConfig(path.resolve(io.cwd(), options.config), RULE_IDS, true)
-	}
+	return typeof options.config === "string"
+		? path.resolve(io.cwd(), options.config)
+		: findConfigFile(targetPath)
+}
 
-	const { projectRoot } = await prepareProject(targetPath, options.project)
-	return loadConfig(path.join(projectRoot, CONFIG_FILE), RULE_IDS, false)
+/** A typing mistake must not replace source code, or one report with the other. */
+async function assertReportPaths(options: AnalyzeCliOptions, cwd: string): Promise<void> {
+	const seen = new Set<string>()
+
+	for (const [flag, filePath] of [
+		["--json", options.json],
+		["--html", options.html],
+	]) {
+		if (filePath === undefined) {
+			continue
+		}
+
+		const absolutePath = path.resolve(cwd, filePath)
+		const real = await realPath(absolutePath)
+		if (isSolidityFile(absolutePath) || isSolidityFile(real)) {
+			throw new AnalysisFailure("usage", `${flag} must not write to a .sol file: ${filePath}`)
+		}
+
+		if (seen.has(absolutePath) || seen.has(real)) {
+			throw new AnalysisFailure("usage", "--json and --html must write to different files.")
+		}
+		seen.add(absolutePath).add(real)
+	}
 }
 
 async function writeReport(filePath: string, content: string, cwd: string): Promise<void> {
@@ -217,7 +298,6 @@ async function writeReport(filePath: string, content: string, cwd: string): Prom
 		await fs.mkdir(path.dirname(absolutePath), { recursive: true })
 		await fs.writeFile(absolutePath, content, "utf8")
 	} catch (error) {
-		const code = (error as NodeJS.ErrnoException).code ?? "unknown error"
-		throw new AnalysisFailure("io", `Unable to write report ${filePath}: ${code}`)
+		throw new AnalysisFailure("io", `Unable to write report ${filePath}: ${errorCode(error)}`)
 	}
 }
