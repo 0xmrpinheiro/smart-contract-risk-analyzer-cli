@@ -1,5 +1,5 @@
 import { createFinding } from "../core/analyzer"
-import { type ASTNode, type FunctionCall, walkAst } from "../core/ast"
+import { type ASTNode, type FunctionCall, unwrapParens, walkAst } from "../core/ast"
 import { resolveModifier } from "../core/contract-model"
 import { findStop } from "../core/effects"
 import { Scope } from "../core/scope"
@@ -58,7 +58,7 @@ function isProtected({ fn, model, contract }: FunctionTarget): boolean {
 
 /** `require(!busy); busy = true; ..; busy = false;` around the calls or around `_`. */
 function isLock(body: unknown, scope: Scope): boolean {
-	const checks = new Map<string, Set<string>>()
+	const checks: Array<{ condition: ASTNode; truth: boolean }> = []
 	const before = new Map<string, string>()
 	const after = new Map<string, string>()
 	let called = false
@@ -66,53 +66,89 @@ function isLock(body: unknown, scope: Scope): boolean {
 	walkAst(body, ({ node }) => {
 		called ||= isRisky(node) || (node.type === "Identifier" && node.name === "_")
 
-		for (const [name, values] of valuesInCheck(node, scope)) {
-			if (!called && !before.has(name)) {
-				checks.set(name, new Set([...(checks.get(name) ?? []), ...values]))
-			}
+		const check = called ? undefined : readCheck(node, scope)
+		if (check) {
+			checks.push(check)
 		}
 
 		if (node.type === "BinaryOperation" && node.operator === "=") {
 			const name = nameOfSlot(node.left as ASTNode, scope)
 			const value = constantOf(node.right as ASTNode, scope)
-			if (name && value && checks.has(name)) {
+			if (name && value) {
 				;(called ? after : before).set(name, value)
 			}
 		}
 	})
 
-	// The value is changed first and put back last, and the check looks for one of the two.
-	return [...before].some(([name, first]) => {
-		const last = after.get(name)
-		const wanted = checks.get(name)
-		return last !== undefined && last !== first && (wanted?.has(first) || wanted?.has(last))
+	return [...before].some(([name, locked]) => {
+		const open = after.get(name)
+		return (
+			open !== undefined &&
+			open !== locked &&
+			checks.some(({ condition, truth }) =>
+				rejects(condition, truth, { name, locked, open }, scope),
+			)
+		)
 	})
 }
 
-/** Stored variables that `require(..)` or `if (..)` compares, with the values they are compared to. */
-function valuesInCheck(node: ASTNode, scope: Scope): Map<string, string[]> {
-	const condition =
-		node.type === "IfStatement"
-			? node.condition
-			: node.type === "FunctionCall" &&
-					node.expression.type === "Identifier" &&
-					node.expression.name === "require"
-				? node.arguments[0]
-				: undefined
-	const found = new Map<string, string[]>()
+/** A condition that must have the given truth value for the code to go on. */
+function readCheck(
+	node: ASTNode,
+	scope: Scope,
+): { condition: ASTNode; truth: boolean } | undefined {
+	if (node.type === "IfStatement") {
+		return findStop(node.trueBody as ASTNode, scope) === "revert"
+			? { condition: node.condition as ASTNode, truth: false }
+			: undefined
+	}
 
-	walkAst(condition, ({ node: inner, parent }) => {
-		const name = nameOfSlot(inner, scope)
-		if (!name) {
-			return
-		}
+	const isRequire =
+		node.type === "FunctionCall" &&
+		node.expression.type === "Identifier" &&
+		node.expression.name === "require"
+	return isRequire && node.arguments.length > 0
+		? { condition: node.arguments[0] as ASTNode, truth: true }
+		: undefined
+}
 
-		const sides = parent?.type === "BinaryOperation" ? [parent.left, parent.right] : []
-		const values = sides.flatMap((side) => constantOf(side as ASTNode, scope) ?? [])
-		found.set(name, [...values, "true", "false"])
-	})
+/** Whether the condition stops a second entry while the variable holds its locked value. */
+function rejects(
+	condition: ASTNode,
+	truth: boolean,
+	lock: { name: string; locked: string; open: string },
+	scope: Scope,
+): boolean {
+	const node = unwrapParens(condition)
 
-	return found
+	if (node.type === "UnaryOperation" && node.operator === "!") {
+		return rejects(node.subExpression as ASTNode, !truth, lock, scope)
+	}
+
+	if (node.type === "Identifier") {
+		return nameOfSlot(node, scope) === lock.name && lock.locked === String(!truth)
+	}
+
+	if (node.type !== "BinaryOperation") {
+		return false
+	}
+
+	const sides = [unwrapParens(node.left as ASTNode), unwrapParens(node.right as ASTNode)]
+	if (node.operator === "&&" || node.operator === "||") {
+		const results = sides.map((side) => rejects(side, truth, lock, scope))
+		// Both parts have to hold, so one that rejects is enough.
+		return (node.operator === "&&") === truth ? results.includes(true) : !results.includes(false)
+	}
+
+	if (node.operator !== "==" && node.operator !== "!=") {
+		return false
+	}
+
+	const other = sides.findIndex((side) => nameOfSlot(side, scope) !== lock.name)
+	const value = other >= 0 ? constantOf(sides[other], scope) : undefined
+	const isCompared = other >= 0 && nameOfSlot(sides[1 - other], scope) === lock.name
+	const mustBeEqual = (node.operator === "==") === truth
+	return isCompared && value === (mustBeEqual ? lock.open : lock.locked)
 }
 
 function constantOf(node: ASTNode, scope: Scope): string | undefined {

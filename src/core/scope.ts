@@ -19,6 +19,8 @@ export interface Origin {
 	/** The result of recovering a signer. */
 	isSigner?: boolean
 	isZero?: boolean
+	/** The result of a call that received the caller, such as `earned(msg.sender)`. */
+	isForCaller?: boolean
 	/** The result of a subtraction. */
 	isDifference?: boolean
 	/** The same number for every use of one parameter. */
@@ -394,7 +396,7 @@ export class Scope {
 		const origin = returned?.scope.originOf(returned.expression)
 		return origin && (isAccount(origin) || ["state", "constant"].includes(origin.kind))
 			? origin
-			: { kind: "call" }
+			: { kind: "call", isForCaller: args.some((argument) => isAccount(this.originOf(argument))) }
 	}
 
 	/** The code a call runs, with what its parameters receive. */

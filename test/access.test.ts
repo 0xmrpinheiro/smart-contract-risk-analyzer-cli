@@ -332,6 +332,10 @@ cases(
 			`${Array.from({ length: 20 }, (_, i) => `function c${i}(uint256 x) internal { c${i + 1}(x); }`).join(" ")} function c20(uint256 x) internal { fee = x; } function f(uint256 x) external { c0(x); }`,
 		],
 		[
+			"a computed payout next to an unknown call",
+			"function f() external { core.note(msg.sender); uint256 r = core.all(); asset.transfer(msg.sender, r); }",
+		],
+		[
 			"a payout after an unknown call",
 			"function f(uint256 x) external { core.note(msg.sender); asset.transfer(msg.sender, x); }",
 		],

@@ -144,8 +144,7 @@ function findProblems(target: FunctionTarget, effects: Effects): Problem[] {
 		} else if (recipient.kind === "caller" && source.kind === "self" && !effects.knowsCaller) {
 			// A fixed reward for whoever calls is common, and other code may check the caller.
 			const isFixed = amount && ["state", "constant"].includes(amount.kind)
-			const isComputed = effects.passesCaller && amount?.kind === "call"
-			if (!isComputed) {
+			if (!amount?.isForCaller) {
 				add("sends funds to whoever calls it", isFixed || effects.passesCaller ? HINT : {})
 			}
 		}

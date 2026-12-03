@@ -596,3 +596,16 @@ table("external-call-before-state-update", [
 		[],
 	],
 ])
+
+table("external-call-before-state-update", [
+	[
+		"a check that lets a second entry through",
+		`contract T { bool busy; uint256 n; ${LEDGER}\nfunction f() external { require(busy); busy = true;\n(bool ok, ) = msg.sender.call(""); require(ok); busy = false; balances[msg.sender] = 0; }\nfunction g() external { if (busy) { n = 1; } busy = true;\n(bool ok, ) = msg.sender.call(""); require(ok); busy = false; balances[msg.sender] = 0; }\nfunction h() external { require(!busy || n == 0); busy = true;\n(bool ok, ) = msg.sender.call(""); require(ok); busy = false; balances[msg.sender] = 0; } }`,
+		["3", "5", "7"],
+	],
+	[
+		"a lock with other conditions",
+		`contract T { bool busy; uint256 n; ${LEDGER}\nfunction f() external { require(!busy && n > 0); busy = true; (bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; busy = false; } }`,
+		[],
+	],
+])
