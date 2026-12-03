@@ -16,6 +16,7 @@
 	"scripts": {
 		"build": "tsup",
 		"dev": "tsx src/index.ts",
+		"docs:examples": "node scripts/generate-examples.mjs",
 		"lint": "biome check .",
 		"format": "biome format --write .",
 		"test": "vitest run",
@@ -33,7 +34,7 @@
 	"dependencies": {
 		"@solidity-parser/parser": "^0.20.2",
 		"commander": "^13.1.0",
-		"smol-toml": "^1.4.1"
+		"smol-toml": "^1.9.0"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^1.9.4",
