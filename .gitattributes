@@ -10,3 +10,5 @@
 # Generated samples are compared byte for byte in CI.
 docs/examples/*.txt text eol=lf
 docs/examples/*.html text eol=lf
+
+test/cases/*.txt text eol=lf

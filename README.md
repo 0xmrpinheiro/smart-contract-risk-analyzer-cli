@@ -106,7 +106,7 @@ their own settings. For exact results, scan each of them separately.
 ### Dependencies and missing imports
 
 Code in `node_modules`, `dependencies`, the Foundry `libs` folders, or outside
-the project root is read, so that inherited code is understood, but it is not
+the project root is read to follow inherited code and helpers, but it is not
 reported. Use `--include-deps` to change that.
 
 Remappings come from `remappings.txt` and `foundry.toml`. The longest matching context
@@ -155,6 +155,19 @@ suppressed.
 The rules flag source patterns for human review. They can produce false
 positives or miss issues. The CLI does not verify deployed bytecode, run or prove
 anything about the code, or replace a professional review.
+
+Some rules rely on names, because source code alone does not say who is trusted:
+
+- When the code of a modifier or a base contract is missing, names such as `onlyOwner`
+  or `_checkRole` count as access checks.
+- Names such as `owner`, `balances` or `allowance` help decide how serious a finding is.
+- A list that anyone can join still counts as a check.
+- Inherited code, internal helpers, libraries and simple assembly are followed, but only to
+  a limited depth. Code beyond that gives a low-confidence finding.
+- Payouts to a fixed stored address are not reported, even when anyone can start them.
+
+The cases in [test/cases](test/cases/README.md) show what is reported today. Those marked
+`gap` are known mistakes.
 
 The parser is a third-party library. It is slow on deeply nested brackets, so one such
 file can take a long time. A file must be UTF-8; other encodings may not parse.
