@@ -1,7 +1,8 @@
 import type { ASTNode } from "../core/ast"
 import { walkAst } from "../core/ast"
 import type { ContractModel } from "../core/contract-model"
-import { Scope } from "../core/effects"
+import { type Effects, collectEffects } from "../core/effects"
+import { Scope } from "../core/scope"
 import type {
 	AnalysisContext,
 	ContractMetadata,
@@ -85,4 +86,54 @@ export function isComparison(node: ASTNode): boolean {
 	return (
 		node.type === "BinaryOperation" && ["==", "!=", "<", ">", "<=", ">="].includes(node.operator)
 	)
+}
+
+/** What outside callers can reach in this function, directly or through the functions that use it. */
+export function openPathsTo(target: FunctionTarget): Effects[] {
+	const { model, contract, fn } = target
+	if (isExternallyReachable(target)) {
+		return openPaths(collectEffects(model, contract, fn))
+	}
+
+	if (!model || fn.kind !== "function") {
+		return []
+	}
+
+	return model.lineage.flatMap((owner) =>
+		owner.functions
+			.filter(
+				(candidate) =>
+					candidate.kind === "function" &&
+					["public", "external"].includes(candidate.visibility) &&
+					reaches(model, owner, candidate, fn, new Set()),
+			)
+			.flatMap((candidate) => openPaths(collectEffects(model, owner, candidate))),
+	)
+}
+
+function openPaths(effects: Effects): Effects[] {
+	return [...(effects.guarded ? [] : [effects]), ...effects.earlyExits]
+}
+
+function reaches(
+	model: ContractModel,
+	contract: ContractMetadata,
+	from: FunctionMetadata,
+	wanted: FunctionMetadata,
+	seen: Set<FunctionMetadata>,
+): boolean {
+	seen.add(from)
+	const scope = Scope.forFunction(model, contract, from)
+	let found = false
+
+	walkAst(from.node.body, ({ node }) => {
+		const called = !found && node.type === "FunctionCall" ? scope.resolve(node)?.target : undefined
+		if (called) {
+			found =
+				called.fn === wanted ||
+				(!seen.has(called.fn) && reaches(called.model, called.contract, called.fn, wanted, seen))
+		}
+	})
+
+	return found
 }

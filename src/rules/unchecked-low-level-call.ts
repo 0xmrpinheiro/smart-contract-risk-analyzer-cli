@@ -1,6 +1,6 @@
 import { createFinding } from "../core/analyzer"
-import { type ASTNode, unwrapParens } from "../core/ast"
-import { ASSIGNMENT_OPERATORS, getLowLevelCall } from "../core/effects"
+import { type ASTNode, isAstNode, unwrapParens, walkAst } from "../core/ast"
+import { ASSIGNMENT_OPERATORS, getLowLevelCall } from "../core/syntax"
 import type { Finding, RuleDefinition } from "../core/types"
 import { type FunctionTarget, findingTarget, getFunctionTargets, walkFunction } from "./helpers"
 
@@ -18,7 +18,10 @@ export const uncheckedLowLevelCallRule: RuleDefinition = {
 
 		for (const target of getFunctionTargets(context)) {
 			walkFunction(target, ({ node, ancestors }) => {
-				const problem = getLowLevelCall(node) && describeProblem(target, node, ancestors)
+				const call = getLowLevelCall(node)
+				// `mailbox.send(x)` on a contract is not the built-in send.
+				const isOwnSend = call?.kind === "send" && isContractValue(target, call.target)
+				const problem = call && !isOwnSend && describeProblem(target, node, ancestors)
 
 				if (problem) {
 					findings.push(
@@ -49,7 +52,8 @@ function describeProblem(
 
 	if (parent?.type === "VariableDeclarationStatement") {
 		const first = parent.variables[0] as ASTNode | null | undefined
-		return describeFirstResult(target, first?.type === "VariableDeclaration" ? first.name : null)
+		const name = first?.type === "VariableDeclaration" ? first.name : null
+		return describeFirstResult(target, name, parent, ancestors)
 	}
 
 	if (parent?.type === "BinaryOperation" && parent.operator === "=") {
@@ -61,27 +65,90 @@ function describeProblem(
 			return undefined
 		}
 
-		return describeFirstResult(target, first ? first.name : null)
+		return describeFirstResult(target, first ? first.name : null, parent, ancestors)
 	}
 
 	return undefined
 }
 
-function describeFirstResult(target: FunctionTarget, name: string | null): string | undefined {
+function describeFirstResult(
+	target: FunctionTarget,
+	name: string | null,
+	assignment: ASTNode,
+	ancestors: readonly ASTNode[],
+): string | undefined {
 	if (!name) {
 		return "drops the success value of a low-level call."
 	}
 
 	const isLocal = target.fn.locals.has(name)
-	return isLocal && !isRead(target, name)
+	return isLocal &&
+		(!isRead(target.fn.node.body, name) || isOverwritten(name, assignment, ancestors))
 		? `stores the result of a low-level call in ${name} but never checks it.`
 		: undefined
 }
 
-function isRead(target: FunctionTarget, name: string): boolean {
+/** True when a later statement in the same block replaces the value before anything reads it. */
+function isOverwritten(name: string, assignment: ASTNode, ancestors: readonly ASTNode[]): boolean {
+	const path = [...ancestors, assignment]
+	const block = ancestors.findLast((node) => node.type === "Block")
+	if (block?.type !== "Block") {
+		return false
+	}
+
+	const statements = block.statements as ASTNode[]
+	const own = statements.findIndex((statement) => path.includes(statement))
+
+	for (const statement of statements.slice(own + 1)) {
+		if (isRead(statement, name)) {
+			return false
+		}
+
+		const replaced =
+			statement.type === "ExpressionStatement" ? (statement.expression as ASTNode | null) : null
+		if (
+			replaced?.type === "BinaryOperation" &&
+			replaced.operator === "=" &&
+			mentions(replaced.left as ASTNode, name)
+		) {
+			return true
+		}
+	}
+
+	return false
+}
+
+function mentions(root: ASTNode, name: string): boolean {
+	let found = false
+	walkAst(root, ({ node }) => {
+		found ||= node.type === "Identifier" && node.name === name
+	})
+	return found
+}
+
+function isContractValue(target: FunctionTarget, receiver: ASTNode): boolean {
+	const node = unwrapParens(receiver)
+
+	if (node.type === "FunctionCall") {
+		return node.expression.type === "Identifier" && /^[A-Z]/.test(node.expression.name)
+	}
+	if (node.type !== "Identifier") {
+		return false
+	}
+
+	let typeName: unknown = target.model?.stateVariables.get(node.name)?.typeName
+	walkAst(target.fn.node, ({ node: current }) => {
+		if (current.type === "VariableDeclaration" && current.name === node.name) {
+			typeName = current.typeName
+		}
+	})
+	return isAstNode(typeName) && typeName.type === "UserDefinedTypeName"
+}
+
+function isRead(root: unknown, name: string): boolean {
 	let read = false
 
-	walkFunction(target, ({ node, parent, ancestors }) => {
+	walkAst(root, ({ node, parent, ancestors }) => {
 		const isName =
 			(node.type === "Identifier" && node.name === name) ||
 			(node.type === "AssemblyCall" && node.functionName === name)

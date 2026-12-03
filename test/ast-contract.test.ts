@@ -2,7 +2,7 @@ import { parse } from "@solidity-parser/parser"
 import { describe, expect, test } from "vitest"
 
 import { type ASTNode, walkAst } from "../src/core/ast"
-import { getLowLevelCall, getWriteTargets } from "../src/core/effects"
+import { getLowLevelCall, getWriteTargets } from "../src/core/syntax"
 
 // The rules depend on these shapes. The parser's types changed names before without a failing test.
 

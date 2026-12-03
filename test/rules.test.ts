@@ -280,8 +280,8 @@ function k(uint256 f) external { if (msg.sender == owner) { fee = f; } } }`,
 	],
 	[
 		"a wrapper around an internal function",
-		`contract B { ${LEDGER} function _mint(address to, uint256 a) internal { balances[to] += a; } }\ncontract T is B { ${OWNER} modifier onlyOwner() { require(msg.sender == owner); _; }\nfunction mint(address to, uint256 a) external { _mint(to, a); }\nfunction safeMint(address to, uint256 a) external onlyOwner { _mint(to, a); }\nfunction burn(uint256 a) external { _mint(msg.sender, a); } }`,
-		["3"],
+		`contract B { ${LEDGER} function _mint(address to, uint256 a) internal { balances[to] += a; } }\ncontract T is B { ${OWNER} modifier onlyOwner() { require(msg.sender == owner); _; }\nfunction mint(address to, uint256 a) external { _mint(to, a); }\nfunction safeMint(address to, uint256 a) external onlyOwner { _mint(to, a); }\nfunction mintToSelf(uint256 a) external { _mint(msg.sender, a); } }`,
+		["3", "5"],
 	],
 	[
 		"an upgrade protected by its hook, and one that is not",
@@ -472,3 +472,114 @@ test("a signature check inside a loop leaves a low-confidence finding", async ()
 
 	expect(findings).toMatchObject([{ ruleId: "missing-access-control", confidence: "low" }])
 })
+
+table("external-call-before-state-update", [
+	[
+		"other names for a guard",
+		`contract T { ${LEDGER} modifier noReentrancy() { _; } bool busy; modifier single() { require(!busy); busy = true; _; busy = false; }\nfunction f() external noReentrancy { (bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; }\nfunction g() external single { (bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; } }`,
+		[],
+	],
+	[
+		"a lock inside the function",
+		`contract T { ${LEDGER} bool busy; function f() external { require(!busy); busy = true; (bool ok, ) = msg.sender.call(""); require(ok); busy = false; } }`,
+		[],
+	],
+	[
+		"constructors and branches that never meet",
+		`contract T { ${LEDGER} uint256 n; constructor(address a) { (bool ok, ) = a.call(""); require(ok); n = 1; }\nfunction f(bool b) external { if (b) { (bool ok, ) = msg.sender.call(""); require(ok); } else { n = 1; } }\nfunction g(bool b) external { if (b) { (bool ok, ) = msg.sender.call(""); require(ok); return; } n = 1; } }`,
+		[],
+	],
+	[
+		"a branch that continues",
+		`contract T { uint256 n; function f(bool b) external { if (b) {\n(bool ok, ) = msg.sender.call(""); require(ok); }\nn = 1; } }`,
+		["2"],
+	],
+	[
+		"a helper that calls, and a helper that writes",
+		`contract T { ${LEDGER} function pay() internal { (bool ok, ) = msg.sender.call(""); require(ok); } function clear() internal { balances[msg.sender] = 0; }\nfunction f() external {\npay(); balances[msg.sender] = 0; }\nfunction g() external {\n(bool ok, ) = msg.sender.call(""); require(ok); clear(); } }`,
+		["3", "5"],
+	],
+])
+
+table("unchecked-low-level-call", [
+	[
+		"a send function of another contract",
+		"interface IMail { function send(address a) external; } contract T { IMail mail; function f(address a, IMail m) external { mail.send(a); m.send(a); IMail(a).send(a); } }",
+		[],
+	],
+	[
+		"a result that the next call replaces",
+		`contract T { function f(address a) external {\n(bool ok, ) = a.call("");\n(ok, ) = a.call(""); require(ok); } }`,
+		["2"],
+	],
+])
+
+table("unbounded-storage-loop", [
+	[
+		"indirect stored limits",
+		"contract T { struct Q { uint256 cnt; } Q q; address[] list;\nfunction f() external {\nfor (uint256 i; i < q.cnt; i++) {}\nuint256 n = list.length; uint256 k = n;\nfor (uint256 i; i < k; i++) {}\naddress[] memory copy = list;\nfor (uint256 i; i < copy.length; i++) {} } }",
+		["3", "5", "7"],
+	],
+	[
+		"a stored set and a linked list",
+		"contract T { EnumerableSet.AddressSet members; address head; mapping(address => address) next;\nfunction f() external {\nfor (uint256 i; i < members.length(); i++) {}\naddress a = head;\nwhile (a != address(0)) { a = next[a]; } } }",
+		["3", "5"],
+	],
+	[
+		"fixed limits",
+		"contract T { bool paused; uint256 cursor; uint256 first; address[] list; function f(uint256[] calldata x) external { for (uint256 i; i < 10 && !paused; i++) {} for (uint256 i = cursor; i < cursor + 50; i++) {} for (uint256 i = first; i < 10; i++) {} for (uint256 i; i < x.length; i++) { x[i]; } } }",
+		[],
+	],
+])
+
+table("weak-randomness", [
+	[
+		"times and rounds",
+		"contract T { uint256 lastWinnerTime; uint256 raffleStart; uint256 start; uint256 constant EPOCH = 7; function f() external { lastWinnerTime = block.timestamp; raffleStart = block.number; uint32 t = uint32(block.timestamp % 2**32); uint256 e = (block.timestamp - start) % EPOCH; if (block.number % 100 == 0) { start = t + e; } uint256 d = block.timestamp % 86400; } }",
+		[],
+	],
+	[
+		"values kept in local variables",
+		"contract T { function f(uint256 n) external view returns (uint256) {\nbytes32 h = keccak256(abi.encode(block.timestamp));\nuint256 x = uint256(h);\nuint256 p = block.prevrandao;\nreturn x % n\n+ p % n; } }",
+		["5", "6"],
+	],
+	[
+		"a block hash counts once",
+		"contract T { function f(uint256 n) external view returns (uint256) {\nreturn uint256(blockhash(block.number - 1)) % n; } }",
+		["2"],
+	],
+	[
+		"a game on the time",
+		"contract T { function f() external {\nif (block.timestamp % 15 == 0) { payable(msg.sender).transfer(1); } } }",
+		["2"],
+	],
+])
+
+table("tx-origin-auth", [
+	[
+		"a lookup, a copy and a conversion",
+		`contract T { ${OWNER} mapping(address => bool) isOwner; function f() external view {\nrequire(isOwner[tx.origin]);\naddress o = tx.origin;\nrequire(o == owner);\nrequire(payable(tx.origin) == owner); } }`,
+		["2:high", "4:high", "5:high"],
+	],
+	[
+		"a counter per origin",
+		"contract T { mapping(address => uint256) uses; function f() external { uses[tx.origin] += 1; } }",
+		[],
+	],
+])
+
+table("delegatecall-usage", [
+	[
+		"a helper that anyone can reach",
+		"contract T { function f(address t, bytes calldata d) external { _run(t, d); } function _run(address t, bytes memory d) internal {\n(bool ok, ) = t.delegatecall(d); require(ok); } }",
+		["2:critical"],
+	],
+])
+
+table("selfdestruct-usage", [
+	[
+		"a helper that anyone can reach",
+		`contract A { function f() external { _end(); } function _end() internal {\nselfdestruct(payable(msg.sender)); } }\ncontract B { ${OWNER} function f() external { require(msg.sender == owner); _end(); } function _end() internal {\nselfdestruct(payable(msg.sender)); } }`,
+		["2:critical", "4:medium"],
+	],
+])

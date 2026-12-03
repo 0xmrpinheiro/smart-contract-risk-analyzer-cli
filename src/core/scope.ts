@@ -1,0 +1,512 @@
+import { type ASTNode, type FunctionCall, unwrapParens } from "./ast"
+import { type CallTarget, type ContractModel, resolveInternalCall } from "./contract-model"
+import { getCallName, isMsgSender, isTxOrigin, isZeroNumber, pathOf, unwrapCallee } from "./syntax"
+import type { ContractMetadata, FunctionMetadata } from "./types"
+
+/** Where a value comes from, seen from the function that is being checked. */
+export type OriginKind =
+	| "caller" // msg.sender, or a value proven equal to it
+	| "self" // address(this)
+	| "constant" // literal, constant or immutable
+	| "state" // stored by the contract
+	| "call" // returned by another call
+	| "param" // chosen freely by the caller
+	| "unknown"
+
+export interface Origin {
+	kind: OriginKind
+	isAddress?: boolean
+	/** The result of recovering a signer. */
+	isSigner?: boolean
+	isZero?: boolean
+	/** The result of a subtraction. */
+	isDifference?: boolean
+	/** The same number for every use of one parameter. */
+	id?: number
+}
+
+/** A stored variable and the keys used to reach into it. */
+export interface Slot {
+	/** Empty for a storage pointer whose variable is not known. */
+	variable: string
+	keys: Origin[]
+}
+
+interface Local {
+	origin: Origin
+	initial?: ASTNode
+	/** Set when the local is a storage pointer. */
+	slot?: Slot
+	/** Declared without a value, so it starts as zero or false. */
+	startsEmpty?: boolean
+}
+
+/** What a parameter receives from the code that makes the call. */
+export interface Binding {
+	origin: Origin
+	slot?: Slot
+}
+
+const UNKNOWN: Origin = { kind: "unknown" }
+const CALLER: Origin = { kind: "caller", isAddress: true }
+const MAX_HELPER_DEPTH = 6
+const ARITHMETIC = ["+", "-", "*", "/", "%", "**", "<<", ">>", "|", "&", "^"]
+/** Calls that return the address that signed a message. Anyone can sign with their own key. */
+const SIGNER_CALL_RE = /^_*(ecrecover|recover|tryRecover|recoverSigner)/
+
+let nextId = 0
+
+export function isAccount(origin: Origin): boolean {
+	return origin.kind === "caller" || Boolean(origin.isSigner)
+}
+
+/** Names that are visible inside one function. */
+export class Scope {
+	private constructor(
+		readonly model: ContractModel | undefined,
+		readonly contract: ContractMetadata | undefined,
+		/** Shared by everything followed from one function, so that odd code stays fast. */
+		readonly budget: { left: number },
+		readonly depth: number,
+		readonly locals: Map<string, Local>,
+		private readonly callerPaths: Set<string>,
+	) {}
+
+	static forFunction(
+		model: ContractModel | undefined,
+		contract: ContractMetadata | undefined,
+		fn: FunctionMetadata,
+		bound?: Binding[],
+		from?: Scope,
+	): Scope {
+		const scope = new Scope(
+			model,
+			contract,
+			from?.budget ?? { left: 3000 },
+			from ? from.depth + 1 : 0,
+			new Map(),
+			new Set(),
+		)
+
+		fn.parameters.forEach((parameter, index) => {
+			if (parameter.name) {
+				nextId += 1
+				const own: Binding = {
+					origin: { kind: "param", isAddress: parameter.isAddress, id: nextId },
+				}
+				const given = bound ? (bound[index] ?? { origin: UNKNOWN }) : own
+				scope.locals.set(parameter.name, {
+					origin: given.origin,
+					slot: parameter.isStorage ? (given.slot ?? { variable: "", keys: [] }) : undefined,
+				})
+			}
+		})
+
+		for (const returned of fn.returns) {
+			scope.locals.set(returned, { origin: UNKNOWN, startsEmpty: true })
+		}
+
+		return scope
+	}
+
+	/** A copy for one branch. The given names are the caller only there. */
+	branch(callerNames: string[]): Scope {
+		const copy = new Scope(
+			this.model,
+			this.contract,
+			this.budget,
+			this.depth,
+			new Map(this.locals),
+			new Set(this.callerPaths),
+		)
+
+		for (const name of callerNames) {
+			copy.assumeCaller(name)
+		}
+
+		return copy
+	}
+
+	/** Takes over what a branch, which may or may not have run, did to local variables. */
+	join(branch: Scope, entry: Map<string, unknown>, condition?: ASTNode): void {
+		for (const [name, before] of this.locals) {
+			const after = branch.locals.get(name)
+			if (!after || after === entry.get(name)) {
+				continue
+			}
+
+			const origin =
+				before.origin.kind === after.origin.kind
+					? before.origin
+					: ([before.origin, after.origin].find((item) => item.kind === "param") ?? UNKNOWN)
+			const wasFalse =
+				before.startsEmpty ||
+				(before.initial?.type === "BooleanLiteral" && before.initial.value === false)
+			const isTrue = after.initial?.type === "BooleanLiteral" && after.initial.value
+			// `if (owners[i] == msg.sender) found = true;`: found stands for the condition.
+			const meaning = isTrue ? condition : after.initial
+			this.locals.set(name, {
+				origin,
+				slot: after.slot,
+				initial: wasFalse ? meaning : undefined,
+			})
+		}
+	}
+
+	declare(node: ASTNode): void {
+		if (node.type !== "VariableDeclarationStatement") {
+			return
+		}
+
+		const initial = (node.initialValue as ASTNode | null) ?? undefined
+		const values = this.spread(initial, node.variables.length)
+
+		node.variables.forEach((variable, index) => {
+			const declaration = variable as ASTNode | null
+			if (declaration?.type !== "VariableDeclaration" || !declaration.name) {
+				return
+			}
+
+			const value = values[index]
+			this.locals.set(declaration.name, {
+				origin: value.origin,
+				initial: value.node,
+				startsEmpty: !initial,
+				slot:
+					declaration.storageLocation === "storage"
+						? ((value.node && this.slotOf(value.node)) ?? { variable: "", keys: [] })
+						: undefined,
+			})
+		})
+	}
+
+	/** The values given to the parts of `(a, b) = ..`. */
+	spread(value: ASTNode | undefined, count: number): Array<{ origin: Origin; node?: ASTNode }> {
+		const current = value && unwrapParens(value)
+
+		if (count === 1) {
+			return [{ origin: current ? this.originOf(current) : UNKNOWN, node: current }]
+		}
+
+		if (current?.type === "TupleExpression") {
+			return Array.from({ length: count }, (_, index) => {
+				const part = current.components[index] as ASTNode | null | undefined
+				return part ? { origin: this.originOf(part), node: part } : { origin: UNKNOWN }
+			})
+		}
+
+		const whole = current ? this.originOf(current) : UNKNOWN
+		// `(address signer, , ) = ECDSA.tryRecover(..)`
+		return Array.from({ length: count }, (_, index) => ({
+			origin: index === 0 || !whole.isSigner ? whole : UNKNOWN,
+		}))
+	}
+
+	/** Sets a local variable that is not a storage pointer. */
+	assign(name: string, origin: Origin, initial?: ASTNode): void {
+		this.locals.set(name, { origin, initial })
+	}
+
+	/** The stored variable an expression points at, or undefined when it is not storage. */
+	slotOf(node: ASTNode): Slot | undefined {
+		const current = unwrapParens(node)
+
+		if (current.type === "Identifier") {
+			const local = this.locals.get(current.name)
+			if (local) {
+				return local.slot
+			}
+			return this.model?.stateVariables.has(current.name)
+				? { variable: current.name, keys: [] }
+				: undefined
+		}
+
+		if (current.type === "MemberAccess") {
+			const base = this.slotOf(current.expression as ASTNode)
+			return base && base.variable === "" ? { ...base, variable: current.memberName } : base
+		}
+
+		if (current.type === "IndexAccess") {
+			const base = this.slotOf(current.base as ASTNode)
+			return base && { ...base, keys: [...base.keys, this.originOf(current.index as ASTNode)] }
+		}
+
+		if (current.type === "FunctionCall") {
+			const called = this.resolve(current)?.target.fn.node
+			const returned =
+				called?.type === "FunctionDefinition" ? called.returnParameters?.[0] : undefined
+			const isSlot =
+				returned?.storageLocation === "storage" || /^get\w+Slot$/.test(getCallName(current) ?? "")
+			return isSlot ? { variable: "", keys: [] } : undefined
+		}
+
+		return undefined
+	}
+
+	originOf(node: ASTNode): Origin {
+		const current = unwrapParens(node)
+
+		if (isMsgSender(current)) {
+			return CALLER
+		}
+
+		switch (current.type) {
+			case "NumberLiteral":
+				return { kind: "constant", isZero: isZeroNumber(current) }
+			case "BooleanLiteral":
+				return { kind: "constant", isZero: !current.value }
+			case "StringLiteral":
+			case "HexLiteral":
+				return { kind: "constant" }
+			case "Identifier":
+				return this.originOfName(current.name)
+			case "MemberAccess":
+			case "IndexAccess":
+				return this.originOfPart(current)
+			case "BinaryOperation":
+				return this.originOfArithmetic(current.operator, [
+					current.left as ASTNode,
+					current.right as ASTNode,
+				])
+			case "FunctionCall":
+				return this.originOfCall(current)
+			case "Conditional": {
+				const left = this.originOf(current.trueExpression as ASTNode)
+				const right = this.originOf(current.falseExpression as ASTNode)
+				if (left.kind === right.kind) {
+					return left
+				}
+				return [left, right].find((origin) => origin.kind === "param") ?? UNKNOWN
+			}
+			default:
+				return UNKNOWN
+		}
+	}
+
+	private originOfName(name: string): Origin {
+		if (name === "this") {
+			return { kind: "self", isAddress: true }
+		}
+
+		const local = this.locals.get(name)
+		if (local) {
+			return local.origin
+		}
+
+		const variable = this.model?.stateVariables.get(name)
+		if (variable) {
+			return { kind: variable.isConstant || variable.isImmutable ? "constant" : "state" }
+		}
+
+		return UNKNOWN
+	}
+
+	private originOfPart(node: ASTNode): Origin {
+		if ((node.type !== "MemberAccess" && node.type !== "IndexAccess") || isTxOrigin(node)) {
+			return UNKNOWN
+		}
+
+		const path = pathOf(node)
+		if (path && this.callerPaths.has(path)) {
+			return CALLER
+		}
+
+		if (this.slotOf(node)) {
+			return { kind: "state" }
+		}
+
+		const inner = unwrapParens(
+			(node.type === "IndexAccess" ? node.base : node.expression) as ASTNode,
+		)
+
+		// `Role.Admin`, `Config.LIMIT`
+		if (
+			node.type === "MemberAccess" &&
+			inner.type === "Identifier" &&
+			/^[A-Z]/.test(inner.name) &&
+			!this.locals.has(inner.name)
+		) {
+			const isZero = /^(none|null|unknown|zero|empty|default)$/i.test(node.memberName)
+			return { kind: "constant", isZero }
+		}
+
+		const base = this.originOf(inner)
+		if (base.kind === "param") {
+			const isAddress = node.type === "IndexAccess" ? base.isAddress : undefined
+			return { kind: "param", isAddress }
+		}
+
+		return base.kind === "state" || base.kind === "call" ? { kind: base.kind } : UNKNOWN
+	}
+
+	private originOfArithmetic(operator: string, sides: ASTNode[]): Origin {
+		if (!ARITHMETIC.includes(operator)) {
+			return UNKNOWN
+		}
+
+		const kinds = sides.map((side) => this.originOf(side).kind)
+		if (kinds.every((kind) => kind === "constant")) {
+			return { kind: "constant" }
+		}
+
+		// A value mixed with stored data is not simply picked by the caller.
+		const isChosen = kinds.every((kind) => kind === "param" || kind === "constant")
+		return { kind: isChosen ? "param" : "unknown", isDifference: operator === "-" }
+	}
+
+	private originOfCall(node: FunctionCall): Origin {
+		const callee = unwrapCallee(node.expression as ASTNode)
+		const args = node.arguments as ASTNode[]
+		const name = getCallName(node) ?? ""
+		const isType =
+			callee.type === "ElementaryTypeName" ||
+			(callee.type === "Identifier" &&
+				(["address", "payable"].includes(callee.name) || /^[A-Z]/.test(callee.name)))
+
+		if (isType && args.length === 1) {
+			const origin = this.originOf(args[0])
+			const toAddress =
+				callee.type === "ElementaryTypeName"
+					? callee.name.startsWith("address")
+					: ["address", "payable"].includes(name)
+			return toAddress ? { ...origin, isAddress: true } : origin
+		}
+
+		// A struct built from what the caller passed.
+		if (isType && args.some((argument) => this.originOf(argument).kind === "param")) {
+			return { kind: "param" }
+		}
+
+		if (SIGNER_CALL_RE.test(name)) {
+			return { kind: "call", isAddress: true, isSigner: true }
+		}
+
+		// `fee.toUint96()`
+		if (callee.type === "MemberAccess" && args.length === 0 && /^to[A-Z]/.test(name)) {
+			return this.originOf(callee.expression as ASTNode)
+		}
+
+		if (name === "sub" && args.length > 0) {
+			return { kind: "unknown", isDifference: true }
+		}
+
+		const returned = this.returnedBy(node)
+		const origin = returned?.scope.originOf(returned.expression)
+		return origin && (isAccount(origin) || ["state", "constant"].includes(origin.kind))
+			? origin
+			: { kind: "call" }
+	}
+
+	/** The code a call runs, with what its parameters receive. */
+	resolve(node: FunctionCall): { target: CallTarget; bindings: Binding[] } | undefined {
+		if (!this.model || !this.contract) {
+			return undefined
+		}
+
+		const callee = unwrapCallee(node.expression as ASTNode)
+		const args = node.arguments as ASTNode[]
+		const looksLikeAddress = args.map((argument) => {
+			const current = unwrapParens(argument)
+			const local = current.type === "Identifier" ? this.locals.get(current.name) : undefined
+			return isMsgSender(current) || Boolean(local?.origin.isAddress)
+		})
+		const target = resolveInternalCall(
+			this.model,
+			callee,
+			args.length,
+			this.contract,
+			looksLikeAddress,
+		)
+		if (!target) {
+			return undefined
+		}
+
+		// `f({to: a, from: b})`
+		const names = node.names ?? []
+		const ordered =
+			names.length > 0
+				? target.fn.parameters.map(({ name }) => args[names.indexOf(name)] as ASTNode | undefined)
+				: args
+
+		return {
+			target,
+			bindings: ordered.map((argument) =>
+				argument
+					? { origin: this.originOf(argument), slot: this.slotOf(argument) }
+					: { origin: UNKNOWN },
+			),
+		}
+	}
+
+	/** The result of a helper that only prepares local variables and then returns a value. */
+	returnedBy(
+		node: FunctionCall,
+	): { expression: ASTNode; scope: Scope; target: CallTarget } | undefined {
+		if (this.depth >= MAX_HELPER_DEPTH || this.budget.left <= 0) {
+			return undefined
+		}
+		this.budget.left -= 1
+
+		const call = this.resolve(node)
+		const statements = (call?.target.fn.node.body?.statements ?? []) as ASTNode[]
+		if (!call || statements.length === 0) {
+			return undefined
+		}
+
+		const { target } = call
+		const scope = Scope.forFunction(target.model, target.contract, target.fn, call.bindings, this)
+		const last = statements.at(-1)
+
+		for (const statement of statements) {
+			if (statement === last && statement.type === "ReturnStatement") {
+				const expression = statement.expression as ASTNode | null
+				return expression ? { expression, scope, target } : undefined
+			}
+
+			if (statement.type === "VariableDeclarationStatement") {
+				scope.declare(statement)
+				continue
+			}
+
+			const assignment = statement.type === "ExpressionStatement" ? statement.expression : null
+			if (assignment?.type !== "BinaryOperation" || assignment.operator !== "=") {
+				return undefined
+			}
+
+			const name = assignment.left.type === "Identifier" ? assignment.left.name : ""
+			const value = assignment.right as ASTNode
+			if (!scope.locals.has(name)) {
+				return undefined
+			}
+			if (statement === last && target.fn.returns[0] === name) {
+				return { expression: value, scope, target }
+			}
+			scope.assign(name, scope.originOf(value), value)
+		}
+
+		return undefined
+	}
+
+	/**
+	 * Records that a parameter is the caller, or an account that signed. The origin object is shared
+	 * with earlier writes and calling functions, because a failed check undoes those too.
+	 */
+	bindToCaller(path: string): void {
+		const local = this.locals.get(path)
+		if (local?.origin.kind === "param") {
+			local.origin.kind = "caller"
+		} else {
+			this.assumeCaller(path)
+		}
+	}
+
+	/** The same, but only for code that follows. */
+	assumeCaller(path: string): void {
+		const local = this.locals.get(path)
+		if (local) {
+			this.locals.set(path, { ...local, origin: CALLER })
+		} else {
+			this.callerPaths.add(path)
+		}
+	}
+}

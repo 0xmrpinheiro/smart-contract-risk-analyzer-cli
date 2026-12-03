@@ -1,5 +1,11 @@
 import { createFinding, signatureSpan } from "../core/analyzer"
-import { type Effects, type WriteEffect, collectEffects } from "../core/effects"
+import {
+	type Effects,
+	type TransferEffect,
+	type WriteEffect,
+	collectEffects,
+} from "../core/effects"
+import { type Origin, isAccount } from "../core/scope"
 import type { Confidence, RuleDefinition, Severity } from "../core/types"
 import {
 	type FunctionTarget,
@@ -10,15 +16,22 @@ import {
 } from "./helpers"
 
 const SENSITIVE_STATE_RE =
-	/^_*(owner|admin|guardian|govern(or|ance)|operator|minter|authority|implementation|treasury|paused|pauser)$/i
+	/^_*(owner|admin|guardian|govern(or|ance)|operator|minter|authority|implementation|treasury|paused|pauser|contractOwner)$/i
+/** Stored lists of people with special rights. */
+const AUTHORITY_STATE_RE =
+	/(admin|owner|minter|operator|role|authori[sz]ed|whitelist|allowlist|keeper|guardian|governor|manager|signer)/i
+const SWITCH_STATE_RE = /(enabled|active|paused|live)$/i
+const CREDIT_STATE_RE = /(bal|share|credit)/i
 const SENSITIVE_NAME_RE =
-	/^_*(mint|burn|withdraw|sweep|rescue|pause|unpause|upgrade|set|update|destroy|transferOwnership|grantRole|revokeRole)/
+	/^_*(safe)?(mint|burn|withdraw|sweep|rescue|pause|unpause|upgrade|set|update|destroy|transferOwnership|grantRole|revokeRole)/i
 
 interface Problem {
 	reason: string
 	severity?: Severity
 	confidence?: Confidence
 }
+
+const HINT: Omit<Problem, "reason"> = { severity: "medium", confidence: "low" }
 
 export const missingAccessControlRule: RuleDefinition = {
 	id: "missing-access-control",
@@ -39,14 +52,17 @@ export const missingAccessControlRule: RuleDefinition = {
 				target.fn.isConstructor ||
 				target.fn.isFallback ||
 				!target.contract ||
-				!isExternallyReachable(target) ||
+				!(isExternallyReachable(target) || isOpenUpgradeHook(target)) ||
 				!isMutableFunction(target)
 			) {
 				continue
 			}
 
 			const effects = collectEffects(target.model, target.contract, target.fn)
-			const problem = effects.guarded ? undefined : findProblem(target, effects)
+			const problem = [...(effects.guarded ? [] : [effects]), ...effects.earlyExits]
+				.flatMap((path) => findProblems(target, path))
+				.sort((left, right) => Number(isHint(left)) - Number(isHint(right)))
+				.at(0)
 
 			if (problem) {
 				findings.push(
@@ -54,7 +70,7 @@ export const missingAccessControlRule: RuleDefinition = {
 						...findingTarget(target),
 						message: `Function ${target.label} ${problem.reason}, and no access check was found.`,
 						severity: problem.severity,
-						confidence: effects.possiblyGuarded ? "low" : problem.confidence,
+						confidence: problem.confidence,
 						span: signatureSpan(target.file.content, target.fn.node),
 					}),
 				)
@@ -65,74 +81,161 @@ export const missingAccessControlRule: RuleDefinition = {
 	},
 }
 
-function findProblem(target: FunctionTarget, effects: Effects): Problem | undefined {
+function isHint(problem: Problem): boolean {
+	return problem.confidence === "low"
+}
+
+/** An `_authorizeUpgrade` that checks nothing opens the inherited upgrade function. */
+function isOpenUpgradeHook(target: FunctionTarget): boolean {
+	return target.fn.kind === "function" && target.fn.name === "_authorizeUpgrade"
+}
+
+function findProblems(target: FunctionTarget, effects: Effects): Problem[] {
+	const problems: Problem[] = []
+	const add = (reason: string, rating: Omit<Problem, "reason"> = {}): void => {
+		problems.push({ reason, ...rating, ...(effects.possiblyGuarded ? HINT : {}) })
+	}
+
+	if (isOpenUpgradeHook(target)) {
+		add("allows every upgrade")
+		return problems
+	}
+
 	if (effects.selfdestruct) {
-		return { reason: "can run selfdestruct" }
+		add("can run selfdestruct")
 	}
 
-	const call = effects.calls.find(
-		({ kind, target: called }) =>
-			["param", "unknown"].includes(called.kind) ||
-			(kind === "delegatecall" && !["constant", "self"].includes(called.kind)),
-	)
-	if (call && !(call.kind === "call" && effects.callerPays && !call.hasParamArgument)) {
-		return { reason: `makes a low-level ${call.kind} to an address that is not fixed` }
-	}
+	for (const { kind, target: called, hasParamArgument } of effects.calls) {
+		const isChosen =
+			called.kind === "param" ||
+			(kind === "delegatecall" && !["constant", "self"].includes(called.kind))
+		const isPayout = kind === "call" && effects.callerPays && !hasParamArgument
 
-	const setter = effects.writes.find(isSetter)
-	if (setter) {
-		return { reason: `changes ${setter.variable || "stored state"}` }
-	}
-
-	if (!effects.callerPays) {
-		if (
-			effects.transfers.some(
-				({ recipient, source }) =>
-					recipient.kind === "param" ||
-					recipient.kind === "unknown" ||
-					source.kind === "param" ||
-					source.kind === "unknown",
-			)
-		) {
-			return { reason: "moves funds between addresses the caller chooses" }
+		if (isChosen && !isPayout && !isRecordedFor(called, effects)) {
+			add(`makes a low-level ${kind} to an address that is not fixed`)
 		}
+	}
 
-		const keyed = effects.writes.find((write) => isOtherAccountWrite(write))
-		if (keyed) {
-			return { reason: `changes ${keyed.variable || "stored state"} for any address` }
+	for (const write of effects.writes) {
+		const name = write.variable || "stored state"
+		const rating = rateWrite(write, effects)
+		if (rating) {
+			add(`changes ${name}`, rating)
 		}
+	}
 
-		const hidden = effects.unresolvedCalls.find(
-			({ name, args }) =>
-				SENSITIVE_NAME_RE.test(name) && !args.some((origin) => origin.kind === "caller"),
-		)
-		if (hidden && target.model && target.model.unresolvedBases.length > 0) {
-			return {
-				reason: `calls ${hidden.name}, whose code in ${target.model.unresolvedBases.join(", ")} was not found`,
-				severity: "medium",
-				confidence: "low",
+	if (effects.callerPays) {
+		return problems
+	}
+
+	for (const transfer of effects.transfers) {
+		const { recipient, source, amount } = transfer
+
+		if (source.kind === "param" && !effects.transfers.some((other) => returns(other, transfer))) {
+			add("moves funds between addresses the caller chooses")
+		} else if (recipient.kind === "param" && !isRecordedFor(recipient, effects)) {
+			if (!effects.transfers.some((other) => returns(transfer, other))) {
+				add("moves funds between addresses the caller chooses")
 			}
+		} else if (recipient.kind === "caller" && source.kind === "self" && !effects.knowsCaller) {
+			// A fixed reward for whoever calls is common.
+			const isFixed = amount && ["state", "constant"].includes(amount.kind)
+			add("sends funds to whoever calls it", isFixed ? HINT : {})
 		}
+	}
+
+	for (const write of effects.writes) {
+		if (isOtherAccountWrite(write, effects)) {
+			add(`changes ${write.variable || "stored state"} for any address`)
+		}
+	}
+
+	const hidden = effects.unresolvedCalls.find(
+		({ name, args }) =>
+			SENSITIVE_NAME_RE.test(name) && !args.some((origin) => origin.kind === "caller"),
+	)
+	if (hidden && target.model && target.model.unresolvedBases.length > 0) {
+		add(
+			`calls ${hidden.name}, whose code in ${target.model.unresolvedBases.join(", ")} was not found`,
+			HINT,
+		)
+	}
+
+	return problems
+}
+
+/** A payout to an account whose own record changes, such as `release(account)`. */
+function isRecordedFor(recipient: Origin, effects: Effects): boolean {
+	return (
+		recipient.id !== undefined &&
+		effects.writes.some((write) => write.keys.some((key) => key.id === recipient.id)) &&
+		!effects.transfers.some(
+			(transfer) => transfer.recipient.id === recipient.id && transfer.amount?.kind === "param",
+		)
+	)
+}
+
+/** True when the second transfer takes back from the account that the first one paid. */
+function returns(paid: TransferEffect, back: TransferEffect): boolean {
+	return paid.recipient.id !== undefined && paid.recipient.id === back.source.id
+}
+
+/** Settings and lists of rights that everyone can change. Undefined when the write is ordinary. */
+function rateWrite(write: WriteEffect, effects: Effects): Omit<Problem, "reason"> | undefined {
+	const { variable, keys, operator, value } = write
+	const isAuthority = SENSITIVE_STATE_RE.test(variable)
+	const isChosen = value?.kind === "param"
+
+	// Someone who pays may become the highest bidder, but not the owner.
+	if (effects.callerPays && !isAuthority) {
+		return undefined
+	}
+
+	if (keys.length === 0) {
+		if (["=", "delete"].includes(operator) && (isAuthority || (operator === "=" && isChosen))) {
+			return {}
+		}
+		if (operator === "push" && isChosen && AUTHORITY_STATE_RE.test(variable)) {
+			return {}
+		}
+		return operator === "=" && SWITCH_STATE_RE.test(variable) ? HINT : undefined
+	}
+
+	const byCaller = keys.some(isAccount)
+	const isGrant = operator === "=" && !value?.isZero && AUTHORITY_STATE_RE.test(variable)
+
+	if (byCaller) {
+		const isSelfGrant = isGrant && keys.length === 1 && (isChosen || value?.kind === "constant")
+		const isSelfCredit = operator === "+=" && isChosen && CREDIT_STATE_RE.test(variable)
+		return isSelfGrant || isSelfCredit ? (effects.passesCaller ? HINT : {}) : undefined
+	}
+
+	// `price[id] = newPrice`
+	if (operator === "=" && isChosen && keys.some((key) => key.kind === "param" && !key.isAddress)) {
+		return isGrant || /(price|fee|rate)/i.test(variable) ? {} : HINT
 	}
 
 	return undefined
 }
 
-/** A single stored value that the caller picks, or an authority variable. */
-function isSetter(write: WriteEffect): boolean {
-	if (write.keys.length > 0) {
+function isOtherAccountWrite(write: WriteEffect, effects: Effects): boolean {
+	const { variable, keys, operator, value, isDecrease } = write
+	if (keys.some(isAccount)) {
 		return false
 	}
 
-	return (
-		(write.operator === "=" && write.value?.kind === "param") ||
-		(["=", "delete"].includes(write.operator) && SENSITIVE_STATE_RE.test(write.variable))
-	)
-}
+	const account = keys.find((key) => key.kind === "param" && key.isAddress)
+	if (isDecrease) {
+		// Not a payout to the same account.
+		const isPaid = account && effects.transfers.some(({ recipient }) => recipient.id === account.id)
+		const isBalance = keys.some((key) => key.kind === "state") && /bal/i.test(variable)
+		return (Boolean(account) || isBalance) && !isPaid
+	}
 
-function isOtherAccountWrite(write: WriteEffect): boolean {
+	const isGrant = !value?.isZero && AUTHORITY_STATE_RE.test(variable)
 	return (
-		!write.keys.some((key) => key.kind === "caller") &&
-		write.keys.some((key) => key.kind === "param" && key.isAddress)
+		Boolean(account) &&
+		["=", "+="].includes(operator) &&
+		(value?.kind === "param" || (isGrant && value?.kind === "constant"))
 	)
 }

@@ -1,6 +1,6 @@
 import { createFinding } from "../core/analyzer"
-import type { ASTNode } from "../core/ast"
-import { ASSIGNMENT_OPERATORS, getCallName } from "../core/effects"
+import { type ASTNode, unwrapParens } from "../core/ast"
+import { ASSIGNMENT_OPERATORS, getCallName, pathOf } from "../core/syntax"
 import type { Finding, RuleDefinition } from "../core/types"
 import { findingTarget, getFunctionTargets, isComparison, walkFunction } from "./helpers"
 
@@ -15,6 +15,23 @@ const RANDOM_WORDS = new Set([
 	"winner",
 	"shuffle",
 ])
+/** `lastWinnerTime` is a time, not a random number. */
+const TIME_WORDS = new Set([
+	"time",
+	"timestamp",
+	"start",
+	"started",
+	"end",
+	"ends",
+	"deadline",
+	"duration",
+	"until",
+	"at",
+	"opened",
+	"closed",
+	"date",
+])
+const PERIOD_RE = /epoch|period|interval|duration|window|week|day|hour|length/i
 const BLOCK_MEMBERS = [
 	"timestamp",
 	"prevrandao",
@@ -41,20 +58,35 @@ export const weakRandomnessRule: RuleDefinition = {
 
 		for (const target of getFunctionTargets(context)) {
 			const reported = new Set<ASTNode>()
+			// Local variables that hold a hash of block values.
+			const tainted = new Set<string>()
+			let known = -1
 
-			walkFunction(target, ({ node, ancestors }) => {
-				const use = isBlockEntropySource(node) && findRandomUse(node, ancestors, target.fn.name)
+			while (known < tainted.size) {
+				known = tainted.size
+				walkFunction(target, ({ node, ancestors }) => {
+					const isHashed = node.type === "Identifier" && tainted.has(node.name)
+					if (!isHashed && !isBlockEntropySource(node)) {
+						return
+					}
 
-				if (use && !reported.has(use)) {
-					reported.add(use)
-					findings.push(
-						createFinding(target.file, weakRandomnessRule, use, {
-							...findingTarget(target),
-							message: `Function ${target.label} uses block-controlled values in a randomness-like expression.`,
-						}),
-					)
-				}
-			})
+					const use = findRandomUse(node, ancestors, target.fn.name, isHashed)
+					if (use.at) {
+						reported.add(use.at)
+					} else if (use.storedIn && target.fn.locals.has(use.storedIn)) {
+						tainted.add(use.storedIn)
+					}
+				})
+			}
+
+			for (const use of reported) {
+				findings.push(
+					createFinding(target.file, weakRandomnessRule, use, {
+						...findingTarget(target),
+						message: `Function ${target.label} uses block-controlled values in a randomness-like expression.`,
+					}),
+				)
+			}
 		}
 
 		return findings
@@ -81,13 +113,19 @@ function isBlockEntropySource(node: ASTNode): boolean {
 	)
 }
 
-/** The expression that turns the block value into something random-looking. */
+/** Where the block value becomes something random-looking, or the variable that keeps it. */
 function findRandomUse(
 	source: ASTNode,
 	ancestors: readonly ASTNode[],
 	functionName: string,
-): ASTNode | undefined {
-	let hash: ASTNode | undefined
+	isHashed: boolean,
+): { at?: ASTNode; storedIn?: string } {
+	// `blockhash(block.number - 1)` counts once.
+	if (ancestors.some((node) => node !== source && isBlockEntropySource(node))) {
+		return {}
+	}
+
+	let hash: ASTNode | undefined = isHashed || isRandomByNature(source) ? source : undefined
 	let child = source
 
 	for (let index = ancestors.length - 1; index >= 0; index -= 1) {
@@ -95,45 +133,79 @@ function findRandomUse(
 
 		// Deadlines and time windows compare the value, they do not draw from it.
 		if (isComparison(ancestor) && !hash) {
-			return undefined
+			return {}
 		}
 
 		if (ancestor.type === "BinaryOperation" && ancestor.operator === "%") {
 			const isDraw =
-				ancestor.left === child && (hash || !isTimeArithmetic(ancestor, ancestors[index - 1]))
-			return isDraw ? ancestor : undefined
+				ancestor.left === child &&
+				(hash || !isTimeArithmetic(source, ancestor, ancestors.slice(0, index)))
+			return isDraw ? { at: ancestor } : {}
 		}
 
 		if (ancestor.type === "FunctionCall" && HASHES.includes(getCallName(ancestor) ?? "")) {
-			hash ??= ancestor
+			hash = hash === source || !hash ? ancestor : hash
 		}
 
 		const assigned = getAssignedName(ancestor, child)
 		if (assigned !== undefined) {
-			return isRandomName(assigned) || (hash && isRandomName(functionName))
-				? (hash ?? source)
-				: undefined
+			if (isRandomName(assigned) || (hash && isRandomName(functionName))) {
+				return { at: hash ?? source }
+			}
+			return hash ? { storedIn: assigned } : {}
 		}
 
 		child = ancestor
 	}
 
-	return hash && isRandomName(functionName) ? hash : undefined
+	return hash && isRandomName(functionName) ? { at: hash } : {}
+}
+
+/** Values that nobody uses as a time. */
+function isRandomByNature(source: ASTNode): boolean {
+	return (
+		source.type === "FunctionCall" ||
+		(source.type === "MemberAccess" && ["prevrandao", "difficulty"].includes(source.memberName))
+	)
 }
 
 /** `t % 1 days` and `t - (t % period)` round a time, they do not pick a number. */
-function isTimeArithmetic(modulo: ASTNode, parent: ASTNode | undefined): boolean {
+function isTimeArithmetic(
+	source: ASTNode,
+	modulo: ASTNode,
+	ancestors: readonly ASTNode[],
+): boolean {
 	if (modulo.type !== "BinaryOperation") {
 		return false
 	}
 
-	const right = modulo.right
-	if (right.type === "NumberLiteral" && TIME_UNITS.includes(right.subdenomination ?? "")) {
+	const right = unwrapParens(modulo.right as ASTNode)
+	if (right.type === "NumberLiteral") {
+		const isWholeHours = Number(right.number) >= 3600 && Number(right.number) % 3600 === 0
+		if (isWholeHours || TIME_UNITS.includes(right.subdenomination ?? "")) {
+			return true
+		}
+	}
+
+	// `uint32(block.timestamp % 2**32)` shortens a time.
+	if (right.type === "BinaryOperation" && right.operator === "**") {
+		return true
+	}
+	if (PERIOD_RE.test(pathOf(right) ?? "")) {
 		return true
 	}
 
-	const outer = parent?.type === "TupleExpression" ? undefined : parent
-	return outer?.type === "BinaryOperation" && outer.operator === "-" && outer.right === modulo
+	const outer = ancestors.findLast((node) => node.type !== "TupleExpression")
+	if (outer?.type !== "BinaryOperation") {
+		return false
+	}
+
+	// `block.number % 100 == 0` acts once every hundred blocks.
+	const isEveryNthBlock =
+		source.type === "MemberAccess" && source.memberName === "number" && isComparison(outer)
+	return (
+		isEveryNthBlock || (outer.operator === "-" && unwrapParens(outer.right as ASTNode) === modulo)
+	)
 }
 
 function getAssignedName(ancestor: ASTNode, child: ASTNode): string | undefined {
@@ -159,7 +231,6 @@ function getAssignedName(ancestor: ASTNode, child: ASTNode): string | undefined 
 }
 
 function isRandomName(name: string): boolean {
-	return name
-		.split(/_|(?<=[a-z0-9])(?=[A-Z])/u)
-		.some((word) => RANDOM_WORDS.has(word.toLowerCase()))
+	const words = name.split(/_|(?<=[a-z0-9])(?=[A-Z])/u).map((word) => word.toLowerCase())
+	return words.some((word) => RANDOM_WORDS.has(word)) && !words.some((word) => TIME_WORDS.has(word))
 }

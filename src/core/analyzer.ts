@@ -235,6 +235,7 @@ export function extractContracts(ast: SourceUnit): ContractMetadata[] {
 							name: variable.name,
 							isConstant: Boolean(variable.isDeclaredConst),
 							isImmutable: Boolean(variable.isImmutable),
+							typeName: (variable.typeName ?? undefined) as ASTNode | undefined,
 						})
 					}
 				}
@@ -298,7 +299,8 @@ function describeModifier(node: ModifierDefinition): FunctionMetadata {
 }
 
 function describeParameter(parameter: VariableDeclaration): FunctionMetadata["parameters"][number] {
-	const type = parameter.typeName
+	const { typeName } = parameter
+	const type = typeName?.type === "ArrayTypeName" ? typeName.baseTypeName : typeName
 
 	return {
 		name: parameter.name ?? "",

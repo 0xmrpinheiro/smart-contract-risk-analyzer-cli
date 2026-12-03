@@ -1,8 +1,7 @@
 import { createFinding } from "../core/analyzer"
 import type { ASTNode } from "../core/ast"
-import { collectEffects } from "../core/effects"
 import type { Finding, RuleDefinition } from "../core/types"
-import { findingTarget, getFunctionTargets, isExternallyReachable, walkFunction } from "./helpers"
+import { findingTarget, getFunctionTargets, openPathsTo, walkFunction } from "./helpers"
 
 const NAMES = ["selfdestruct", "suicide"]
 
@@ -21,9 +20,7 @@ export const selfdestructUsageRule: RuleDefinition = {
 		for (const target of getFunctionTargets(context)) {
 			walkFunction(target, ({ node }) => {
 				if (isSelfdestruct(node)) {
-					const isOpen =
-						isExternallyReachable(target) &&
-						!collectEffects(target.model, target.contract, target.fn).guarded
+					const isOpen = openPathsTo(target).some((path) => path.selfdestruct)
 
 					findings.push(
 						createFinding(target.file, selfdestructUsageRule, node, {

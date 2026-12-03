@@ -1,12 +1,14 @@
 import { createFinding } from "../core/analyzer"
 import type { ASTNode } from "../core/ast"
-import { type Origin, collectEffects, getLowLevelCall } from "../core/effects"
+import type { Origin } from "../core/scope"
+import { getLowLevelCall } from "../core/syntax"
 import type { Finding, RuleDefinition, Severity } from "../core/types"
 import {
 	type FunctionTarget,
 	findingTarget,
 	getFunctionTargets,
 	isExternallyReachable,
+	openPathsTo,
 	scopeOf,
 	walkFunction,
 } from "./helpers"
@@ -62,10 +64,15 @@ function rate(target: FunctionTarget, called: Origin): Severity {
 		return "low"
 	}
 
-	if (!isExternallyReachable(target)) {
-		return "medium"
-	}
+	const paths = openPathsTo(target)
+	const isChosen = isExternallyReachable(target)
+		? called.kind === "param"
+		: paths.some((path) =>
+				path.calls.some((call) => call.kind === "delegatecall" && call.target.kind === "param"),
+			)
 
-	const isOpen = !collectEffects(target.model, target.contract, target.fn).guarded
-	return called.kind === "param" && isOpen ? "critical" : "high"
+	if (paths.length > 0 && isChosen) {
+		return "critical"
+	}
+	return paths.length > 0 || isExternallyReachable(target) ? "high" : "medium"
 }
