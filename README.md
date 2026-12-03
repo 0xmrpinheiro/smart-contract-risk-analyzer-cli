@@ -38,7 +38,8 @@ node dist/index.js analyze /path/to/project --format json --no-color
 node dist/index.js rules --no-color
 ```
 
-Pass a `.sol` file or the project root. Install or vendor the target project's
+Pass a `.sol` file or a folder; without one, the current folder is analyzed.
+Install or vendor the target project's
 Solidity dependencies first so imports can resolve. `--project auto` detects
 Foundry and reads its remappings, detects a Hardhat project and looks for local
 dependencies, or falls back to a plain Solidity layout. Override detection with
@@ -48,21 +49,68 @@ dependencies, or falls back to a plain Solidity layout. Override detection with
 | --- | --- |
 | `--format text\|json` | Choose the output written to stdout (default: `text`). |
 | `--json <path>` / `--html <path>` | Write a JSON or standalone HTML report. |
-| `--min-severity <severity>` | Set the lowest severity included in reports (default: `low`). |
+| `--min-severity <severity>` | Set the lowest severity shown in reports (default: `low`). |
 | `--fail-on <severity>` | Set the severity that makes the command return exit code `1` (default: `critical`). |
+| `--disable <rule-id>` | Switch off a rule. Can be repeated. |
+| `--exclude <glob>` | Do not report files that match, such as `test` or `**/*.t.sol`. Can be repeated. |
+| `--include-deps` | Also report findings in dependencies. |
+| `--strict` | Return exit code `2` when an import or a file could not be read. |
+| `--config <path>` / `--no-config` | Use another config file, or none. |
 | `--no-color` | Remove ANSI styling from text output. |
 
-Severity levels are `low`, `medium`, `high`, and `critical`. Exit code `0` means
-no finding met the failure threshold; `1` means a finding met it; `2` means a
-usage, import-resolution, or parse error. Reports can still be written when the
-command returns `1`.
+Severity levels are `low`, `medium`, `high`, and `critical`.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | No finding met the failure threshold. |
+| `1` | At least one finding met it. Findings marked `low` confidence never count. |
+| `2` | The command could not do its job: wrong usage or config, no code that could be parsed, a report that could not be written, or incomplete code with `--strict`. |
+
+### Dependencies and missing imports
+
+Code in `node_modules`, `dependencies`, the Foundry `libs` folders, or outside
+the project root is read, so that inherited code is understood, but it is not
+reported. Use `--include-deps` to change that.
+
+When an import or a file cannot be read, the rest is still analyzed and the report
+says `ANALYSIS INCOMPLETE` (`"complete": false` in JSON). Use `--strict` in CI so
+that this does not pass unnoticed.
+
+### Config file
+
+Put `scra.config.json` in the project root (the folder with `foundry.toml` or the
+Hardhat config, otherwise the folder you analyze). All keys are optional, and
+command-line flags win.
+
+```json
+{
+  "exclude": ["test", "**/mocks"],
+  "rules": {
+    "weak-randomness": "off",
+    "unbounded-storage-loop": { "severity": "low" }
+  },
+  "failOn": "high",
+  "minSeverity": "low",
+  "includeDependencies": false
+}
+```
+
+### Suppression comments
+
+```solidity
+// scra-disable-next-line delegatecall-usage -- the target is set once, in the constructor
+(bool ok, ) = implementation.delegatecall(data);
+target.call(data); // scra-disable-line unchecked-low-level-call
+```
+
+Without a rule id, the comment covers every rule on that line. Reports show how
+many findings were suppressed.
 
 ## Scope and limitations
 
 The rules flag source patterns for human review. They can produce false
-positives or miss issues. The score summarizes rule findings; it does **not**
-measure exploitability or certify that a contract is safe. The CLI does not
-verify deployed bytecode, perform formal verification, or replace an audit.
+positives or miss issues. The CLI does not verify deployed bytecode, run or prove
+anything about the code, or replace a professional review.
 
 ## Development
 
@@ -71,6 +119,7 @@ pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm docs:examples
 ```
 
 See [Contributing](CONTRIBUTING.md) for the project layout. Licensed under
