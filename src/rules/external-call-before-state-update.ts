@@ -58,40 +58,39 @@ function isProtected({ fn, model, contract }: FunctionTarget): boolean {
 
 /** `require(!busy); busy = true; ..; busy = false;` around the calls or around `_`. */
 function isLock(body: unknown, scope: Scope): boolean {
-	const checked = new Set<string>()
-	const set = new Set<string>()
-	const locked = new Set<string>()
+	const checks = new Map<string, Set<string>>()
+	const before = new Map<string, string>()
+	const after = new Map<string, string>()
 	let called = false
-	let found = false
 
 	walkAst(body, ({ node }) => {
 		called ||= isRisky(node) || (node.type === "Identifier" && node.name === "_")
 
-		for (const name of namesInCheck(node, scope)) {
-			if (!set.has(name)) {
-				checked.add(name)
+		for (const [name, values] of valuesInCheck(node, scope)) {
+			if (!called && !before.has(name)) {
+				checks.set(name, new Set([...(checks.get(name) ?? []), ...values]))
 			}
 		}
 
-		const isSet =
-			node.type === "BinaryOperation" &&
-			node.operator === "=" &&
-			scope.originOf(node.right as ASTNode).kind === "constant"
-		const name = isSet ? nameOfSlot(node.left as ASTNode, scope) : undefined
-		if (name) {
-			set.add(name)
-			if (!called && checked.has(name)) {
-				locked.add(name)
+		if (node.type === "BinaryOperation" && node.operator === "=") {
+			const name = nameOfSlot(node.left as ASTNode, scope)
+			const value = constantOf(node.right as ASTNode, scope)
+			if (name && value && checks.has(name)) {
+				;(called ? after : before).set(name, value)
 			}
-			found ||= called && locked.has(name)
 		}
 	})
 
-	return found
+	// The value is changed first and put back last, and the check looks for one of the two.
+	return [...before].some(([name, first]) => {
+		const last = after.get(name)
+		const wanted = checks.get(name)
+		return last !== undefined && last !== first && (wanted?.has(first) || wanted?.has(last))
+	})
 }
 
-/** Stored variables that `require(..)` or `if (..)` looks at. */
-function namesInCheck(node: ASTNode, scope: Scope): string[] {
+/** Stored variables that `require(..)` or `if (..)` compares, with the values they are compared to. */
+function valuesInCheck(node: ASTNode, scope: Scope): Map<string, string[]> {
 	const condition =
 		node.type === "IfStatement"
 			? node.condition
@@ -100,16 +99,33 @@ function namesInCheck(node: ASTNode, scope: Scope): string[] {
 					node.expression.name === "require"
 				? node.arguments[0]
 				: undefined
-	const names: string[] = []
+	const found = new Map<string, string[]>()
 
-	walkAst(condition, ({ node: inner }) => {
+	walkAst(condition, ({ node: inner, parent }) => {
 		const name = nameOfSlot(inner, scope)
-		if (name) {
-			names.push(name)
+		if (!name) {
+			return
 		}
+
+		const sides = parent?.type === "BinaryOperation" ? [parent.left, parent.right] : []
+		const values = sides.flatMap((side) => constantOf(side as ASTNode, scope) ?? [])
+		found.set(name, [...values, "true", "false"])
 	})
 
-	return names
+	return found
+}
+
+function constantOf(node: ASTNode, scope: Scope): string | undefined {
+	switch (node.type) {
+		case "BooleanLiteral":
+			return String(node.value)
+		case "NumberLiteral":
+			return node.number
+		case "Identifier":
+			return scope.originOf(node).kind === "constant" ? node.name : undefined
+		default:
+			return undefined
+	}
 }
 
 function nameOfSlot(node: ASTNode, scope: Scope): string | undefined {
@@ -220,8 +236,11 @@ function summarize(
 	const resolved = from.resolve(node)
 	from.budget.left -= 1
 
-	if (!resolved || stack.includes(resolved.target.fn) || from.budget.left < 0) {
+	if (!resolved || stack.includes(resolved.target.fn)) {
 		return summary
+	}
+	if (from.budget.left < 0) {
+		return { calls: true, writes: true }
 	}
 
 	const { fn, contract, model } = resolved.target

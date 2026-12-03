@@ -36,6 +36,8 @@ export interface CallEffect {
 
 export interface Effects {
 	guarded: boolean
+	/** The code was too deep to follow to its end. */
+	isTruncated: boolean
 	/** A check was found in code that may not run, such as a loop. */
 	possiblyGuarded: boolean
 	writes: WriteEffect[]
@@ -70,6 +72,7 @@ type Stop = "revert" | "return" | undefined
 function newEffects(): Effects {
 	return {
 		guarded: false,
+		isTruncated: false,
 		possiblyGuarded: false,
 		writes: [],
 		transfers: [],
@@ -89,6 +92,7 @@ function append(target: Effects, source: Effects): void {
 	target.transfers.push(...source.transfers)
 	target.calls.push(...source.calls)
 	target.unresolvedCalls.push(...source.unresolvedCalls)
+	target.isTruncated ||= source.isTruncated
 	target.possiblyGuarded ||= source.possiblyGuarded
 	target.selfdestruct ||= source.selfdestruct
 	target.callerPays ||= source.callerPays
@@ -110,7 +114,7 @@ export function collectEffects(
 	scope.budget.left -= 1
 
 	if (scope.budget.left < 0 || stack.length >= MAX_DEPTH) {
-		effects.possiblyGuarded = true
+		effects.isTruncated = true
 		return effects
 	}
 	if (stack.includes(fn)) {
@@ -239,10 +243,12 @@ class EffectWalker {
 				}
 				return
 			case "VariableDeclarationStatement":
-				this.expression(node.initialValue)
+				this.expression(node.initialValue, "declared")
 				this.scope.declare(node)
 				return
 			case "ExpressionStatement":
+				this.expression(node.expression, "discarded")
+				return
 			case "ReturnStatement":
 				this.expression(node.expression)
 				return
@@ -286,14 +292,17 @@ class EffectWalker {
 		const falseBody = node.falseBody as ASTNode | null
 		const whenTrue = readGuard(condition, true, this.scope)
 		const whenFalse = readGuard(condition, false, this.scope)
-		this.expression(condition)
+		const stops = [findStop(trueBody, this.scope), falseBody && findStop(falseBody, this.scope)]
+		this.expression(condition, stops.includes("revert") ? undefined : "tested")
 
 		// `modifier m() { if (msg.sender == owner) _; }`
 		if (this.fn.kind === "modifier") {
-			const inFirst = containsPlaceholder(trueBody)
-			const inSecond = Boolean(falseBody && containsPlaceholder(falseBody))
-			if (inFirst !== inSecond) {
-				this.apply(inFirst ? whenTrue : whenFalse)
+			// Every `_` has to be on the checked side.
+			const total = countPlaceholders(this.fn.node.body)
+			if (countPlaceholders(trueBody) === total) {
+				this.apply(whenTrue)
+			} else if (countPlaceholders(falseBody) === total) {
+				this.apply(whenFalse)
 			}
 		}
 
@@ -360,7 +369,7 @@ class EffectWalker {
 		return { proof, stop }
 	}
 
-	private expression(root: unknown): void {
+	private expression(root: unknown, use?: "discarded" | "declared" | "tested"): void {
 		walkAst(root, ({ node, parent, ancestors }) => {
 			if (ancestors.some((item) => item.type === "EmitStatement")) {
 				return
@@ -371,9 +380,10 @@ class EffectWalker {
 			// `require(msg.value == 0)` means that nothing is paid.
 			const isZeroCheck =
 				parent?.type === "BinaryOperation" &&
-				parent.operator === "==" &&
+				["==", "<="].includes(parent.operator) &&
 				(isZeroNumber(parent.left as ASTNode) || isZeroNumber(parent.right as ASTNode))
-			if (isMsgValue(node) && !isZeroCheck) {
+			const isOnlyCopied = use === "declared" && parent === null
+			if (this.isPaidValue(node) && !isZeroCheck && !isOnlyCopied && use !== "tested") {
 				this.effects.callerPays = true
 			}
 
@@ -382,9 +392,17 @@ class EffectWalker {
 			}
 
 			if (node.type === "FunctionCall") {
-				this.call(node, !isOptional(node, ancestors))
+				this.call(node, !isOptional(node, ancestors), use === "discarded" && parent === null)
 			}
 		})
+	}
+
+	private isPaidValue(node: ASTNode): boolean {
+		if (node.type === "Identifier") {
+			const initial = this.scope.locals.get(node.name)?.initial
+			return initial !== undefined && isMsgValue(initial)
+		}
+		return isMsgValue(node)
 	}
 
 	private assembly(node: ASTNode): void {
@@ -392,13 +410,19 @@ class EffectWalker {
 		let reverts = false
 
 		walkAst(node, ({ node: current }) => {
+			// Such as `if iszero(eq(caller(), sload(slot))) { revert(0, 0) }`.
+			if (current.type === "AssemblyIf") {
+				const tested = callNames(current.condition)
+				reverts ||=
+					(tested.has("caller") || tested.has("sload")) && callNames(current.body).has("revert")
+			}
+
 			if (current.type !== "AssemblyCall") {
 				return
 			}
 
 			const { functionName } = current
 			readsCaller ||= functionName === "caller"
-			reverts ||= functionName === "revert"
 			this.effects.selfdestruct ||= ["selfdestruct", "suicide"].includes(functionName)
 
 			const value = current.arguments[1] as ASTNode | undefined
@@ -414,7 +438,6 @@ class EffectWalker {
 			}
 		})
 
-		// Such as `if iszero(eq(caller(), sload(slot))) { revert(0, 0) }`.
 		if (readsCaller && reverts) {
 			this.apply({ guarded: true, callerNames: [] })
 		}
@@ -473,7 +496,7 @@ class EffectWalker {
 		})
 	}
 
-	private call(node: FunctionCall, certain: boolean): void {
+	private call(node: FunctionCall, certain: boolean, isDiscarded: boolean): void {
 		const name = getCallName(node) ?? ""
 		const args = node.arguments as ASTNode[]
 		const callee = unwrapCallee(node.expression as ASTNode)
@@ -501,8 +524,6 @@ class EffectWalker {
 			(callee.type === "Identifier" && /^(payable$|address$|[A-Z])/.test(name))
 		const isPlain = isConversion || /^(keccak256|sha256|encode)/.test(name)
 		const hasAccount = !isPlain && origins.some(isAccount)
-		this.effects.knowsCaller ||= hasAccount
-
 		const resolved = this.scope.resolve(node)
 		if (resolved?.target.fn.node.body) {
 			this.follow(resolved.target, resolved.bindings, certain)
@@ -526,7 +547,8 @@ class EffectWalker {
 			this.apply({ guarded: false, callerNames: [owner.name] })
 		}
 
-		if (certain && GUARD_HELPER_RE.test(name) && GUARD_HELPER_WORD_RE.test(name)) {
+		// A helper whose result is dropped can only be there to revert.
+		if (certain && isDiscarded && GUARD_HELPER_RE.test(name) && GUARD_HELPER_WORD_RE.test(name)) {
 			this.apply({ guarded: true, callerNames: [] })
 			return
 		}
@@ -675,12 +697,22 @@ function isOptional(node: ASTNode, ancestors: readonly ASTNode[]): boolean {
 	return false
 }
 
-function containsPlaceholder(body: ASTNode): boolean {
-	let found = false
-	walkAst(body, ({ node }) => {
-		found ||= node.type === "Identifier" && node.name === "_"
+function callNames(root: unknown): Set<string> {
+	const names = new Set<string>()
+	walkAst(root, ({ node }) => {
+		if (node.type === "AssemblyCall") {
+			names.add(node.functionName)
+		}
 	})
-	return found
+	return names
+}
+
+function countPlaceholders(body: unknown): number {
+	let count = 0
+	walkAst(body, ({ node }) => {
+		count += node.type === "Identifier" && node.name === "_" ? 1 : 0
+	})
+	return count
 }
 
 /** How a statement always ends the function, if it does. */

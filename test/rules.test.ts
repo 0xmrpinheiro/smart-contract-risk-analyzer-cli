@@ -583,3 +583,16 @@ table("selfdestruct-usage", [
 		["2:critical", "4:medium"],
 	],
 ])
+
+table("external-call-before-state-update", [
+	[
+		"a variable that is not put back is no lock",
+		`contract T { uint256 status; bool done; ${LEDGER}\nfunction f() external { require(status == 0); status = 1;\n(bool ok, ) = msg.sender.call(""); require(ok); status = 2; balances[msg.sender] = 0; }\nfunction g() external { require(!done); done = true;\n(bool ok, ) = msg.sender.call(""); require(ok); done = true; balances[msg.sender] = 0; } }`,
+		["3", "5"],
+	],
+	[
+		"a numbered lock",
+		`contract T { uint256 unlocked = 1; uint256 constant IN = 2; uint256 constant OUT = 1; uint256 s; ${LEDGER} modifier a() { require(unlocked == 1); unlocked = 0; _; unlocked = 1; } modifier b() { if (s == IN) revert(); s = IN; _; s = OUT; }\nfunction f() external a { (bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; }\nfunction g() external b { (bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; } }`,
+		[],
+	],
+])

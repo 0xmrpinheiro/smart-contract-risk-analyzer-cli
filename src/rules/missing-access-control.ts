@@ -101,6 +101,10 @@ function findProblems(target: FunctionTarget, effects: Effects): Problem[] {
 		return problems
 	}
 
+	if (effects.isTruncated) {
+		add("calls code that is too deep to check", HINT)
+	}
+
 	if (effects.selfdestruct) {
 		add("can run selfdestruct")
 	}
@@ -138,9 +142,12 @@ function findProblems(target: FunctionTarget, effects: Effects): Problem[] {
 				add("moves funds between addresses the caller chooses")
 			}
 		} else if (recipient.kind === "caller" && source.kind === "self" && !effects.knowsCaller) {
-			// A fixed reward for whoever calls is common.
+			// A fixed reward for whoever calls is common, and other code may check the caller.
 			const isFixed = amount && ["state", "constant"].includes(amount.kind)
-			add("sends funds to whoever calls it", isFixed ? HINT : {})
+			const isComputed = effects.passesCaller && amount?.kind === "call"
+			if (!isComputed) {
+				add("sends funds to whoever calls it", isFixed || effects.passesCaller ? HINT : {})
+			}
 		}
 	}
 

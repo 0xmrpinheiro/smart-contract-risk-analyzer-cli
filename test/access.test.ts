@@ -156,6 +156,14 @@ cases(
 			"function f(address to, uint256 s) external { asset.burn(msg.sender, s); asset.transfer(to, s); }",
 		],
 		[
+			"a payment kept in a local variable",
+			"function f(address to) external payable { uint256 v = msg.value; balances[to] += v; }",
+		],
+		[
+			"a computed payout",
+			"function f() external { uint256 r = core.earned(msg.sender); asset.transfer(msg.sender, r); }",
+		],
+		[
 			"a bid",
 			"function bid(uint256 a) external { asset.transferFrom(msg.sender, address(this), a); highestBid = a; highestBidder = msg.sender; }",
 		],
@@ -289,9 +297,44 @@ cases(
 )
 
 cases(
+	"checks that only look like checks",
+	["f"],
+	[
+		[
+			"a modifier that always runs the body",
+			"modifier m() { if (msg.sender == owner) { _; } _; } function f(uint256 x) external m { fee = x; }",
+		],
+		[
+			"a check whose result is ignored",
+			"function f(uint256 x) external { bool ok = auth.checkRole(msg.sender); fee = ok ? x : x; }",
+		],
+		[
+			"a payment that is only looked at",
+			"function f(uint256 x) external payable { if (msg.value > 0) { index += 1; } fee = x; }",
+		],
+		[
+			"a payment that is only copied",
+			"function f(uint256 x) external payable { uint256 v = msg.value; fee = x; }",
+		],
+		[
+			"assembly that reverts for another reason",
+			"function f(uint256 x) external { assembly { let c := caller() let ok := call(gas(), c, 0, 0, 0, 0, 0) if iszero(ok) { revert(0, 0) } } fee = x; }",
+		],
+	],
+)
+
+cases(
 	"possible problems",
 	["f?"],
 	[
+		[
+			"code too deep to follow",
+			`${Array.from({ length: 20 }, (_, i) => `function c${i}(uint256 x) internal { c${i + 1}(x); }`).join(" ")} function c20(uint256 x) internal { fee = x; } function f(uint256 x) external { c0(x); }`,
+		],
+		[
+			"a payout after an unknown call",
+			"function f(uint256 x) external { core.note(msg.sender); asset.transfer(msg.sender, x); }",
+		],
 		["a switch", "function f() external { saleActive = !saleActive; }"],
 		["a switch that can only be turned on", "function f() external { tradingEnabled = true; }"],
 		[
