@@ -22,6 +22,18 @@ export const delegatecallUsageRule: RuleDefinition = {
 	category: "execution-context",
 	remediation:
 		"Avoid delegatecall unless the storage layout and trust boundary are explicitly controlled.",
+	docs: {
+		flags: [
+			"Every `delegatecall` in Solidity, and `delegatecall` or `callcode` in inline assembly.",
+			"Critical when anyone can reach the call and the caller picks the target address.",
+			"High when the function is public or external, even with an access check or a stored target, or when anyone can reach it through other code.",
+			"Medium in internal code that only checked functions reach. Low when the target is the contract itself or a constant address.",
+		],
+		ignores: [
+			"Ordinary `call` and `staticcall`, and calls through a contract interface.",
+			"It does not compare storage layouts or decide whether the target can be trusted. It shows where `delegatecall` is used, so that a person can check it.",
+		],
+	},
 	run(context) {
 		const findings: Finding[] = []
 

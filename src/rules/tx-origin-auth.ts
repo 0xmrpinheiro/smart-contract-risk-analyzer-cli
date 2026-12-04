@@ -15,6 +15,17 @@ export const txOriginAuthRule: RuleDefinition = {
 	confidence: "medium",
 	category: "authorization",
 	remediation: "Use msg.sender or explicit role checks instead of tx.origin for access control.",
+	docs: {
+		flags: [
+			"A comparison of `tx.origin` with another value, also through a local copy or `payable(tx.origin)`, and `origin()` compared in inline assembly.",
+			"A lookup such as `isAdmin[tx.origin]` or `hasRole(role, tx.origin)` that is used in a condition.",
+			"`tx.origin == msg.sender`, used to block contract callers, is reported as low: it also blocks smart wallets.",
+		],
+		ignores: [
+			"A comparison of `tx.origin` with the zero address.",
+			"`tx.origin` that is only logged, stored, or used as a key for a counter.",
+		],
+	},
 	run(context) {
 		const findings: Finding[] = []
 

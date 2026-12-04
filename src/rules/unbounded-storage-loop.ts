@@ -21,6 +21,18 @@ export const unboundedStorageLoopRule: RuleDefinition = {
 	category: "gas",
 	remediation:
 		"Bound loop sizes, batch work, or move untrusted iteration out of state-changing paths.",
+	docs: {
+		flags: [
+			"A `for`, `while` or `do while` loop whose end depends on a stored array length, a stored counter, a stored set or a linked list, also when it is copied into a local variable first.",
+			"Medium in functions that change state, low in view and pure functions.",
+		],
+		ignores: [
+			"Loops with a fixed number of rounds, or over a fixed-size or constant array.",
+			"Loops over arrays the caller passes in.",
+			"Loops with a second, fixed limit, such as `i < list.length && i < 50`, or a `gasleft()` check.",
+			"Binary searches and other loops that need few rounds.",
+		],
+	},
 	run(context) {
 		const findings: Finding[] = []
 
