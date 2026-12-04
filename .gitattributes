@@ -5,3 +5,10 @@
 *.ts text eol=lf
 *.js text eol=lf
 *.json text eol=lf
+*.mjs text eol=lf
+
+# Generated samples are compared byte for byte in CI.
+docs/examples/*.txt text eol=lf
+docs/examples/*.html text eol=lf
+
+test/cases/*.txt text eol=lf

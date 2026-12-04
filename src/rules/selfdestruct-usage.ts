@@ -1,11 +1,14 @@
 import { createFinding } from "../core/analyzer"
+import type { ASTNode } from "../core/ast"
 import type { Finding, RuleDefinition } from "../core/types"
-import { getFunctionTargets, isSelfdestructCall, walkFunction } from "./helpers"
+import { findingTarget, getFunctionTargets, openPathsTo, walkFunction } from "./helpers"
+
+const NAMES = ["selfdestruct", "suicide"]
 
 export const selfdestructUsageRule: RuleDefinition = {
 	id: "selfdestruct-usage",
 	title: "selfdestruct usage",
-	summary: "Flags any selfdestruct or suicide call.",
+	summary: "Flags selfdestruct, which sends away the contract's whole ether balance.",
 	severity: "critical",
 	confidence: "high",
 	category: "destructive-operation",
@@ -16,12 +19,14 @@ export const selfdestructUsageRule: RuleDefinition = {
 
 		for (const target of getFunctionTargets(context)) {
 			walkFunction(target, ({ node }) => {
-				if (isSelfdestructCall(node)) {
+				if (isSelfdestruct(node)) {
+					const isOpen = openPathsTo(target).some((path) => path.selfdestruct)
+
 					findings.push(
 						createFinding(target.file, selfdestructUsageRule, node, {
-							contractName: target.contract.name,
-							functionName: target.fn.name,
-							message: `Function ${target.contract.name}.${target.fn.name} can destroy the contract with selfdestruct.`,
+							...findingTarget(target),
+							severity: isOpen ? "critical" : "medium",
+							message: `Function ${target.label} uses selfdestruct, which sends the whole ether balance away. Since EIP-6780 it deletes the code only in the transaction that created the contract.`,
 						}),
 					)
 				}
@@ -30,4 +35,16 @@ export const selfdestructUsageRule: RuleDefinition = {
 
 		return findings
 	},
+}
+
+function isSelfdestruct(node: ASTNode): boolean {
+	if (node.type === "AssemblyCall") {
+		return NAMES.includes(node.functionName)
+	}
+
+	return (
+		node.type === "FunctionCall" &&
+		node.expression.type === "Identifier" &&
+		NAMES.includes(node.expression.name)
+	)
 }

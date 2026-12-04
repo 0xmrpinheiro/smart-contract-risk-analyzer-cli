@@ -1,18 +1,40 @@
-import { createFinding } from "../core/analyzer"
-import type { RuleDefinition } from "../core/types"
+import { createFinding, signatureSpan } from "../core/analyzer"
+import { type Effects, type TransferEffect, type WriteEffect, effectsOf } from "../core/effects"
+import { type Origin, isAccount } from "../core/scope"
+import type { Confidence, RuleDefinition, Severity } from "../core/types"
 import {
+	type FunctionTarget,
+	findingTarget,
 	getFunctionTargets,
-	hasAccessControl,
-	isConstructorLike,
 	isExternallyReachable,
 	isMutableFunction,
-	isSensitiveFunction,
+	viewsOf,
 } from "./helpers"
+
+const SENSITIVE_STATE_RE =
+	/^_*(owner|admin|guardian|govern(or|ance)|operator|minter|authority|implementation|treasury|paused|pauser|contractOwner|manager|controller|creator|deployer|oracle)$/i
+/** Stored lists of people with special rights or limits. */
+const AUTHORITY_STATE_RE =
+	/(admin|owner|minter|operator|role|authori[sz]ed|whitelist|allowlist|keeper|guardian|governor|manager|signer|validator|trusted|exclu|exempt|frozen|freez|blacklist|blocklist|blocked|approvals?$)/i
+const SWITCH_STATE_RE = /(enabled|active|paused|live|finished|frozen|open)$/i
+const CREDIT_STATE_RE = /(bal|share|credit|point|reward)/i
+const LIMIT_STATE_RE = /(cap|limit|max|min|fee|price|rate)$/i
+const SENSITIVE_NAME_RE =
+	/^_*(safe)?(mint|burn|withdraw|sweep|rescue|pause|unpause|upgrade|set|update|destroy|transferOwnership|grantRole|revokeRole)/i
+
+interface Problem {
+	reason: string
+	severity?: Severity
+	confidence?: Confidence
+}
+
+const HINT: Omit<Problem, "reason"> = { severity: "medium", confidence: "low" }
 
 export const missingAccessControlRule: RuleDefinition = {
 	id: "missing-access-control",
 	title: "Missing access control on sensitive function",
-	summary: "Flags public or external sensitive functions that lack obvious authorization checks.",
+	summary:
+		"Flags public or external functions that let anyone change settings or move someone else's funds.",
 	severity: "high",
 	confidence: "medium",
 	category: "authorization",
@@ -23,24 +45,263 @@ export const missingAccessControlRule: RuleDefinition = {
 
 		for (const target of getFunctionTargets(context)) {
 			if (
-				isConstructorLike(target) ||
-				!isExternallyReachable(target) ||
-				!isMutableFunction(target) ||
-				hasAccessControl(target) ||
-				!isSensitiveFunction(target)
+				target.contract?.kind === "library" ||
+				target.fn.isConstructor ||
+				!target.contract ||
+				!(isExternallyReachable(target) || target.fn.isFallback || isOpenUpgradeHook(target)) ||
+				!isMutableFunction(target)
 			) {
 				continue
 			}
 
-			findings.push(
-				createFinding(target.file, missingAccessControlRule, target.fn.node, {
-					contractName: target.contract.name,
-					functionName: target.fn.name,
-					message: `Function ${target.contract.name}.${target.fn.name} appears sensitive but lacks obvious access control.`,
-				}),
-			)
+			const problem = viewsOf(target)
+				.flatMap((view) => {
+					const effects = effectsOf(view.model, view.contract, view.fn)
+					return [...(effects.guarded ? [] : [effects]), ...effects.earlyExits]
+						.flatMap((path) => findProblems(view, path))
+						.map((found) => ({ ...found, label: view.label }))
+				})
+				.sort((left, right) => Number(isHint(left)) - Number(isHint(right)))
+				.at(0)
+
+			if (problem) {
+				findings.push(
+					createFinding(target.file, missingAccessControlRule, target.fn.node, {
+						...findingTarget(target),
+						message: `Function ${problem.label} ${problem.reason}, and no access check was found.`,
+						severity: problem.severity,
+						confidence: problem.confidence,
+						span: signatureSpan(target.file.content, target.fn.node),
+					}),
+				)
+			}
 		}
 
 		return findings
 	},
+}
+
+function isHint(problem: Problem): boolean {
+	return problem.confidence === "low"
+}
+
+/** An `_authorizeUpgrade` that checks nothing opens the inherited upgrade function. */
+function isOpenUpgradeHook(target: FunctionTarget): boolean {
+	return target.fn.kind === "function" && target.fn.name === "_authorizeUpgrade"
+}
+
+function findProblems(target: FunctionTarget, effects: Effects): Problem[] {
+	const problems: Problem[] = []
+	const add = (reason: string, rating: Omit<Problem, "reason"> = {}): void => {
+		problems.push({ reason, ...rating, ...(effects.possiblyGuarded ? HINT : {}) })
+	}
+
+	if (isOpenUpgradeHook(target)) {
+		add("allows every upgrade")
+		return problems
+	}
+
+	if (effects.isTruncated) {
+		add("calls code that is too deep to check", HINT)
+	}
+
+	if (effects.selfdestruct) {
+		add("can run selfdestruct")
+	}
+
+	for (const { kind, target: called, hasParamArgument, hasRawData, isPaid } of effects.calls) {
+		const isChosen =
+			called.kind === "param" ||
+			(kind === "delegatecall" &&
+				!["constant", "self"].includes(called.kind) &&
+				!target.fn.isFallback)
+		const pays = effects.callerPays || isPaid
+		const isPayout = kind === "call" && pays && !hasParamArgument
+
+		if (isChosen && !isPayout && !isRecordedFor(called, effects)) {
+			add(`makes a low-level ${kind} to an address that is not fixed`)
+		} else if (kind === "call" && hasRawData && called.kind !== "caller") {
+			add("makes a low-level call with data the caller chooses")
+		}
+	}
+
+	for (const write of effects.writes) {
+		const rating = rateWrite(write, effects)
+		if (rating) {
+			add(`changes ${nameOf(write)}`, rating)
+		}
+	}
+
+	if (effects.callerPays) {
+		return problems
+	}
+
+	for (const transfer of effects.transfers) {
+		const { recipient, source, amount } = transfer
+		if (transfer.isPaid) {
+			continue
+		}
+
+		if (source.kind === "param" && !effects.transfers.some((other) => returns(other, transfer))) {
+			add("moves funds between addresses the caller chooses")
+		} else if (recipient.kind === "param" && !isRecordedFor(recipient, effects)) {
+			if (!effects.transfers.some((other) => returns(transfer, other))) {
+				add("moves funds between addresses the caller chooses")
+			}
+		} else if (recipient.kind === "caller" && source.kind === "self") {
+			const rating = ratePayout(amount, effects)
+			if (rating) {
+				add("sends funds to whoever calls it", rating)
+			}
+		}
+	}
+
+	for (const write of effects.writes) {
+		if (!write.isPaid && isOtherAccountWrite(write, effects)) {
+			add(`changes ${nameOf(write)} for any address`)
+		}
+	}
+
+	const hidden = effects.unresolvedCalls.find(
+		({ name, args }) =>
+			SENSITIVE_NAME_RE.test(name) && !args.some((origin) => origin.kind === "caller"),
+	)
+	if (hidden && target.model && target.model.unresolvedBases.length > 0) {
+		add(
+			`calls ${hidden.name}, whose code in ${target.model.unresolvedBases.join(", ")} was not found`,
+			HINT,
+		)
+	}
+
+	return problems
+}
+
+function nameOf({ variable, member }: WriteEffect): string {
+	return member ?? (variable || "stored state")
+}
+
+/** A payout to the caller. Undefined when the amount comes from what is stored for the caller. */
+function ratePayout(
+	amount: Origin | undefined,
+	effects: Effects,
+): Omit<Problem, "reason"> | undefined {
+	if (amount && (amount.kind === "param" || amount.isWholeBalance)) {
+		// Other code may check the caller.
+		return effects.passesCaller ? HINT : {}
+	}
+
+	if (effects.knowsCaller || amount?.isForCaller || amount?.isCallerRecord) {
+		return undefined
+	}
+
+	// A fixed reward for whoever calls is common.
+	const isFixed = amount && ["state", "constant"].includes(amount.kind)
+	return isFixed || effects.passesCaller ? HINT : {}
+}
+
+/** A payout to an account whose own record changes, such as `release(account)`. */
+function isRecordedFor(recipient: Origin, effects: Effects): boolean {
+	return (
+		recipient.id !== undefined &&
+		effects.writes.some((write) => write.keys.some((key) => key.id === recipient.id)) &&
+		!effects.transfers.some(
+			(transfer) =>
+				transfer.recipient.id === recipient.id &&
+				(transfer.amount?.kind === "param" || transfer.amount?.isWholeBalance),
+		)
+	)
+}
+
+/** True when the second transfer takes back from the account that the first one paid. */
+function returns(paid: TransferEffect, back: TransferEffect): boolean {
+	return paid.recipient.id !== undefined && paid.recipient.id === back.source.id
+}
+
+/** Settings and lists of rights that everyone can change. Undefined when the write is ordinary. */
+function rateWrite(write: WriteEffect, effects: Effects): Omit<Problem, "reason"> | undefined {
+	const { keys, operator, value } = write
+	const name = nameOf(write)
+	const isAuthority = SENSITIVE_STATE_RE.test(name)
+	const isList = AUTHORITY_STATE_RE.test(`${write.variable} ${write.member ?? ""}`)
+	const isChosen = value?.kind === "param"
+	const isSet = operator === "="
+
+	// Someone who pays may become the highest bidder, but not the owner.
+	if ((effects.callerPays || write.isPaid) && !(isAuthority && keys.length === 0)) {
+		return undefined
+	}
+
+	if (keys.length === 0) {
+		if (["=", "delete"].includes(operator) && (isAuthority || (isSet && isChosen))) {
+			return {}
+		}
+		if (operator === "push" && isChosen) {
+			return isList ? {} : effects.knowsCaller || effects.passesCaller ? undefined : HINT
+		}
+		if (["+=", "-="].includes(operator) && isChosen && LIMIT_STATE_RE.test(name)) {
+			return {}
+		}
+		return isSet && SWITCH_STATE_RE.test(name) ? HINT : undefined
+	}
+
+	const isTrue = value?.kind === "constant" && !value.isZero
+	if (keys.some(isAccount)) {
+		// `operatorOf[msg.sender] = operator` names someone else, for the caller's own things.
+		const isOwnChoice = value?.isAddress && !/^_*(admin|owner|minter|governor)s?$/i.test(name)
+		const isGrant = isTrue || (isChosen && !isOwnChoice)
+		const isSelfGrant = isSet && keys.length === 1 && isList && isGrant
+		const isAdded = operator === "+=" ? isChosen : isSet && (isChosen || value?.includesParam)
+		const isSelfCredit =
+			isAdded && !write.isDecrease && keys.length === 1 && CREDIT_STATE_RE.test(name)
+		return isSelfGrant || isSelfCredit ? (effects.passesCaller ? HINT : {}) : undefined
+	}
+
+	// `price[id] = newPrice`
+	const isItem = keys.some((key) => key.kind === "param" && !key.isAddress)
+	const isOwn = value?.kind === "caller" || Boolean(value?.isForCaller)
+	if (isItem && isSet && isOwn) {
+		const isTaken = value?.kind === "caller" && (isList || isAuthority)
+		return isTaken && !write.isNew && !effects.knowsCaller ? {} : undefined
+	}
+	if (isItem && isSet && isChosen && !effects.knowsCaller) {
+		return isList || isAuthority || LIMIT_STATE_RE.test(name) ? {} : HINT
+	}
+	if (isItem && isSet && (isChosen || isTrue)) {
+		return isList || isAuthority || SWITCH_STATE_RE.test(name) ? {} : isChosen ? HINT : undefined
+	}
+
+	// A payout that follows the stored record.
+	const isSettled = effects.transfers.some(({ recipient }) => recipient.kind === "state")
+	return isItem && operator === "delete" && !effects.knowsCaller && !isSettled ? HINT : undefined
+}
+
+function isOtherAccountWrite(write: WriteEffect, effects: Effects): boolean {
+	const { variable, keys, operator, value, isDecrease } = write
+	if (keys.some(isAccount)) {
+		return false
+	}
+
+	const account = keys.find((key) => key.kind === "param" && key.isAddress)
+	if (isDecrease) {
+		const paid = [
+			...effects.transfers.map(({ recipient }) => recipient),
+			...effects.calls.map(({ target }) => target),
+		]
+		// Not a payout to the same account, or `bal[funders[i]] = 0` next to one to a stored address.
+		const isPaid = account && paid.some(({ id }) => id !== undefined && id === account.id)
+		const isBalance = keys.some((key) => key.kind === "state") && /bal/i.test(variable)
+		const isRefund = isBalance && paid.some(({ kind }) => kind === "state")
+		return (Boolean(account) || (isBalance && !isRefund)) && !isPaid
+	}
+
+	if (!account) {
+		return false
+	}
+
+	const isList = AUTHORITY_STATE_RE.test(`${variable} ${write.member ?? ""}`)
+	const isTrue = value?.kind === "constant" && !value.isZero
+	const isAdded =
+		value?.kind === "param" ||
+		(value?.includesParam && (operator === "=" || CREDIT_STATE_RE.test(variable)))
+	return ["=", "+="].includes(operator) && (Boolean(isAdded) || (isList && isTrue))
 }

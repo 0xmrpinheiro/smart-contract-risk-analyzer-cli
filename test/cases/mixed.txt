@@ -1,0 +1,104 @@
+=== e01 merkle claim, library with a one-line verify as in OZ |
+pragma solidity ^0.8.0;
+interface IERC20 { function transfer(address,uint256) external returns(bool);}
+library MerkleProof { function verify(bytes32[] memory proof,bytes32 root,bytes32 leaf) internal pure returns(bool){ return processProof(proof,leaf)==root; } function processProof(bytes32[] memory proof,bytes32 leaf) internal pure returns(bytes32){ bytes32 c=leaf; for(uint i=0;i<proof.length;i++){ c=c<proof[i]?keccak256(abi.encode(c,proof[i])):keccak256(abi.encode(proof[i],c)); } return c; } }
+contract D { bytes32 public immutable root; IERC20 t; mapping(address=>bool) claimed; mapping(uint=>bool) used; constructor(bytes32 r){root=r;} function claim(address a,uint v,bytes32[] calldata p) external { require(!used[v]); require(MerkleProof.verify(p,root,keccak256(abi.encodePacked(a,v)))); used[v]=true; t.transfer(a,v); } }
+
+=== e02 merkle via using-for on proof |
+pragma solidity ^0.8.0;
+interface IERC20 { function transfer(address,uint256) external returns(bool);}
+library MerkleProof { function verify(bytes32[] memory proof,bytes32 root,bytes32 leaf) internal pure returns(bool){ return processProof(proof,leaf)==root; } function processProof(bytes32[] memory proof,bytes32 leaf) internal pure returns(bytes32){ return leaf; } }
+contract D { using MerkleProof for bytes32[]; bytes32 public root; IERC20 t; mapping(uint=>bool) used; function claim(address a,uint v,bytes32[] calldata p) external { require(!used[v]); require(p.verify(root,keccak256(abi.encodePacked(a,v)))); used[v]=true; t.transfer(a,v); } }
+
+=== e03 merkle inline helper in contract |
+pragma solidity ^0.8.0;
+interface IERC20 { function transfer(address,uint256) external returns(bool);}
+library MerkleProof { function verify(bytes32[] memory proof,bytes32 root,bytes32 leaf) internal pure returns(bool r){ assembly { r:=1 } } }
+contract D { bytes32 public root; IERC20 t; mapping(uint=>bool) used; function _verify(bytes32[] memory p,bytes32 l) internal view returns(bool){ return MerkleProof.verify(p,root,l); } function claim(address a,uint v,bytes32[] calldata p) external { require(!used[v]); require(_verify(p,keccak256(abi.encodePacked(a,v)))); used[v]=true; t.transfer(a,v); } }
+
+=== e04 merkle allowlist mint with leaf helper |
+pragma solidity ^0.8.0;
+library MerkleProof { function verifyCalldata(bytes32[] calldata proof,bytes32 root,bytes32 leaf) internal pure returns(bool){ return processProofCalldata(proof,leaf)==root; } function processProofCalldata(bytes32[] calldata proof,bytes32 leaf) internal pure returns(bytes32 c){ c=leaf; for(uint i;i<proof.length;i++) c=keccak256(abi.encode(c,proof[i])); } }
+contract N { bytes32 public root; mapping(uint=>address) _owners; mapping(address=>uint) _balances; uint s; mapping(address=>uint) minted; function mint(uint max,bytes32[] calldata p) external payable { require(MerkleProof.verifyCalldata(p,root,keccak256(abi.encode(msg.sender,max)))); require(minted[msg.sender]++<max); _balances[msg.sender]+=1; _owners[s++]=msg.sender; } }
+
+=== e05 EnumerableSet add open, via OZ bodies | ac:addAdmin@high
+pragma solidity ^0.8.0;
+library EnumerableSet { struct Set { bytes32[] _values; mapping(bytes32=>uint) _positions; } struct AddressSet { Set _inner; } function _add(Set storage set,bytes32 v) private returns(bool){ if(!_contains(set,v)){ set._values.push(v); set._positions[v]=set._values.length; return true; } else { return false; } } function _contains(Set storage set,bytes32 v) private view returns(bool){ return set._positions[v]!=0; } function add(AddressSet storage s,address v) internal returns(bool){ return _add(s._inner,bytes32(uint256(uint160(v)))); } function contains(AddressSet storage s,address v) internal view returns(bool){ return _contains(s._inner,bytes32(uint256(uint160(v)))); } }
+contract C { using EnumerableSet for EnumerableSet.AddressSet; EnumerableSet.AddressSet private admins; uint x; function addAdmin(address a) external { admins.add(a); } function set(uint v) external { require(admins.contains(msg.sender)); x=v; } function set2(uint v) external { require(EnumerableSet.contains(admins,msg.sender)); x=v; } function addAdmin2(address a) external { require(admins.contains(msg.sender)); EnumerableSet.add(admins,a); } }
+
+=== e06 EnumerableSet add qualified open | ac:addAdmin@high
+pragma solidity ^0.8.0;
+library EnumerableSet { struct Set { bytes32[] _values; mapping(bytes32=>uint) _positions; } struct AddressSet { Set _inner; } function _add(Set storage set,bytes32 v) private returns(bool){ if(!_contains(set,v)){ set._values.push(v); set._positions[v]=set._values.length; return true; } else { return false; } } function _contains(Set storage set,bytes32 v) private view returns(bool){ return set._positions[v]!=0; } function add(AddressSet storage s,address v) internal returns(bool){ return _add(s._inner,bytes32(uint256(uint160(v)))); } }
+contract C { EnumerableSet.AddressSet private admins; function addAdmin(address a) external { EnumerableSet.add(admins,a); } }
+
+=== e07 SafeERC20 OZ bodies: unchecked & dc quiet |
+pragma solidity ^0.8.0;
+interface IERC20 { function transfer(address,uint) external returns(bool); function transferFrom(address,address,uint) external returns(bool); }
+library Address { error F(); function functionCall(address target,bytes memory data) internal returns(bytes memory){ return functionCallWithValue(target,data,0); } function functionCallWithValue(address target,bytes memory data,uint value) internal returns(bytes memory){ (bool success,bytes memory returndata)=target.call{value:value}(data); return verifyCallResultFromTarget(target,success,returndata); } function verifyCallResultFromTarget(address t,bool success,bytes memory r) internal view returns(bytes memory){ if(!success){ _revert(r); } else { return r; } } function _revert(bytes memory r) private pure { if(r.length>0){ assembly { revert(add(32,r),mload(r)) } } else { revert F(); } } }
+library SafeERC20 { using Address for address; function safeTransfer(IERC20 token,address to,uint v) internal { _callOptionalReturn(token,abi.encodeCall(token.transfer,(to,v))); } function safeTransferFrom(IERC20 token,address f,address to,uint v) internal { _callOptionalReturn(token,abi.encodeCall(token.transferFrom,(f,to,v))); } function _callOptionalReturn(IERC20 token,bytes memory data) private { bytes memory r=address(token).functionCall(data); if(r.length!=0&&!abi.decode(r,(bool))) revert(); } }
+contract V { using SafeERC20 for IERC20; IERC20 a; mapping(address=>uint) s; function deposit(uint v) external { a.safeTransferFrom(msg.sender,address(this),v); s[msg.sender]+=v; } function withdraw(uint v) external { s[msg.sender]-=v; a.safeTransfer(msg.sender,v); } function claim(address to,uint v) external { s[msg.sender]-=v; SafeERC20.safeTransfer(a,to,v); } }
+
+=== e08 SafeERC20 qualified pull from others | ac:pull@high
+pragma solidity ^0.8.0;
+interface IERC20 { function transferFrom(address,address,uint) external returns(bool); }
+library SafeERC20 { function safeTransferFrom(IERC20 token,address f,address to,uint v) internal { _c(token,abi.encodeCall(token.transferFrom,(f,to,v))); } function _c(IERC20 token,bytes memory data) private { (bool s,)=address(token).call(data); require(s); } }
+contract V { IERC20 a; mapping(address=>uint) s; function pull(address f,uint v) external { SafeERC20.safeTransferFrom(a,f,address(this),v); s[f]+=v; } }
+
+=== e09 deposit credits victim's tokens to caller | ac:depositFrom@high
+pragma solidity ^0.8.0;
+interface IERC20 { function transferFrom(address,address,uint) external returns(bool); }
+contract V { IERC20 a; mapping(address=>uint) s; function depositFrom(address f,uint v) external { a.transferFrom(f,address(this),v); s[msg.sender]+=v; } }
+
+=== e10 ERC2981/royalty & baseURI owner |
+pragma solidity ^0.8.0;
+contract O { address o; function owner() public view returns(address){ return o; } modifier onlyOwner(){ require(owner()==msg.sender); _; } } contract N is O { string u; struct R { address r; uint96 f; } R def; mapping(uint=>R) per; function setBase(string calldata s) external onlyOwner { u=s; } function setDefaultRoyalty(address r,uint96 f) external onlyOwner { def=R(r,f); } function setTok(uint i,address r,uint96 f) external onlyOwner { per[i]=R(r,f); } }
+
+=== e11 royalty open | ac:setDefaultRoyalty@high ~ac:setTok@medium
+pragma solidity ^0.8.0;
+contract N { struct R { address r; uint96 f; } R def; mapping(uint=>R) per; function setDefaultRoyalty(address r,uint96 f) external { def=R(r,f); } function setTok(uint i,address r,uint96 f) external { per[i]=R({r:r,f:f}); } }
+
+=== e12 ECDSA real body with signer var |
+pragma solidity ^0.8.0;
+library ECDSA { function tryRecover(bytes32 h,bytes memory s) internal pure returns(address,uint8){ return (ecrecover(h,27,0,0),0); } function recover(bytes32 h,bytes memory s) internal pure returns(address){ (address r,uint8 e)=tryRecover(h,s); require(e==0); return r; } function toEthSignedMessageHash(bytes32 h) internal pure returns(bytes32){ return keccak256(abi.encodePacked("x",h)); } }
+contract C { using ECDSA for bytes32; address signer; mapping(bytes32=>bool) used; mapping(address=>uint) bal; function claim(address to,uint a,bytes calldata sig) external { bytes32 h=keccak256(abi.encode(to,a)); require(!used[h]); require(h.toEthSignedMessageHash().recover(sig)==signer); used[h]=true; bal[to]+=a; } function claim2(address to,uint a,bytes calldata sig) external { require(_ok(keccak256(abi.encode(to,a)),sig)); bal[to]+=a; } function _ok(bytes32 h,bytes memory sig) private view returns(bool){ return ECDSA.recover(h,sig)==signer; } function claim3(address to,uint a,uint8 v,bytes32 r,bytes32 s) external { address rec=ecrecover(keccak256(abi.encode(to,a)),v,r,s); require(rec==signer&&rec!=address(0)); bal[to]+=a; } }
+
+=== e13 threshold signature loop |  | gap
+pragma solidity ^0.8.0;
+contract C { mapping(address=>bool) isSigner; uint threshold; mapping(bytes32=>bool) used; mapping(address=>uint) bal; function mint(address to,uint a,bytes32 id,uint8[] calldata v,bytes32[] calldata r,bytes32[] calldata s) external { require(v.length>=threshold&&!used[id]); bytes32 h=keccak256(abi.encode(to,a,id)); address last; for(uint i;i<v.length;i++){ address x=ecrecover(h,v[i],r[i],s[i]); require(x>last&&isSigner[x]); last=x; } used[id]=true; bal[to]+=a; } }
+
+=== e14 signer checked is a param list | ac:mint@high
+pragma solidity ^0.8.0;
+contract C { mapping(address=>uint) bal; function mint(address to,uint a,address signer,uint8 v,bytes32 r,bytes32 s) external { require(ecrecover(keccak256(abi.encode(to,a)),v,r,s)==signer); bal[to]+=a; } }
+
+=== e15 ERC20 via OZ 4.9 _spendAllowance + increaseAllowance |
+pragma solidity ^0.8.0;
+contract E { mapping(address=>uint) _balances; mapping(address=>mapping(address=>uint)) _allowances; function _msgSender() internal view returns(address){ return msg.sender; } function allowance(address o,address s) public view returns(uint){ return _allowances[o][s]; } function increaseAllowance(address s,uint v) public returns(bool){ address owner=_msgSender(); _approve(owner,s,allowance(owner,s)+v); return true; } function decreaseAllowance(address s,uint v) public returns(bool){ address owner=_msgSender(); uint c=allowance(owner,s); require(c>=v); unchecked { _approve(owner,s,c-v); } return true; } function _approve(address o,address s,uint a) internal { require(o!=address(0)); _allowances[o][s]=a; } function burnFrom(address a,uint v) public { address sp=_msgSender(); uint c=allowance(a,sp); require(c>=v,"x"); unchecked { _approve(a,sp,c-v); } _balances[a]-=v; } }
+
+=== e16 increaseAllowance for other owner | ac:increaseAllowance@high
+pragma solidity ^0.8.0;
+contract E { mapping(address=>mapping(address=>uint)) _allowances; function increaseAllowance(address owner,address s,uint v) public { _approve(owner,s,_allowances[owner][s]+v); } function _approve(address o,address s,uint a) internal { require(o!=address(0)); _allowances[o][s]=a; } }
+
+=== e17 multisig approve w/ quorum then execute own state |
+pragma solidity ^0.8.0;
+contract M { mapping(address=>bool) owners; mapping(bytes32=>uint) approvals; mapping(bytes32=>mapping(address=>bool)) ap; uint q; address impl; modifier onlyOwners(){ require(owners[msg.sender],"not owner"); _; } function approve(bytes32 h) external onlyOwners { require(!ap[h][msg.sender]); ap[h][msg.sender]=true; approvals[h]++; } function upgrade(address n) external { require(approvals[keccak256(abi.encode(n))]>=q); impl=n; } }
+
+=== e18 vote-approved hash exec (quorum on stored) |
+pragma solidity ^0.8.0;
+contract M { mapping(uint=>uint) votes; mapping(uint=>address) target; mapping(uint=>bytes) data; mapping(uint=>bool) done; uint q; function execute(uint id) external { require(votes[id]>=q&&!done[id]); done[id]=true; (bool s,)=target[id].call(data[id]); require(s); } }
+
+=== e19 access by NFT ownership |
+pragma solidity ^0.8.0;
+interface I { function ownerOf(uint) external view returns(address); function balanceOf(address) external view returns(uint); } contract M { I nft; mapping(uint=>string) name; mapping(uint=>uint) level; function rename(uint id,string calldata n) external { require(nft.ownerOf(id)==msg.sender); name[id]=n; } function set(uint id,uint l) external { address o=nft.ownerOf(id); if(o!=msg.sender) revert(); level[id]=l; } }
+
+=== e20 rename any token | ~ac:rename@medium ~ac:setLevel@medium
+pragma solidity ^0.8.0;
+contract M { mapping(uint=>string) name; mapping(uint=>uint) level; function rename(uint id,string calldata n) external { name[id]=n; } function setLevel(uint id,uint l) external { level[id]=l; } }
+
+=== e21 user profile/registry legit |
+pragma solidity ^0.8.0;
+contract R { struct U { string n; address ref; bool ok; } mapping(address=>U) users; mapping(string=>address) handle; mapping(bytes32=>address) public docs; uint public count; event Posted(address,string); function register(string calldata n,address ref) external { require(!users[msg.sender].ok); users[msg.sender]=U(n,ref,true); handle[n]=msg.sender; count++; } function post(string calldata s) external { emit Posted(msg.sender,s); } function notarize(bytes32 h) external { require(docs[h]==address(0)); docs[h]=msg.sender; } function increment() external { count+=1; } }
+
+=== e22 simple storage tutorial (judgement) | ac:set@high
+pragma solidity ^0.8.0;
+contract SimpleStorage { uint x; function set(uint v) public { x=v; } function get() public view returns(uint){ return x; } }
+

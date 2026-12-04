@@ -1,0 +1,605 @@
+import { type ASTNode, type FunctionCall, unwrapParens, walkAst } from "./ast"
+import { MAX_HELPER_DEPTH, type Origin, Scope, type Slot, isAccount } from "./scope"
+import { getCallName, pathOf, unwrapCallee } from "./syntax"
+
+/** What is known about the caller once a check has passed. */
+export interface Proof {
+	/** Only some callers get here. */
+	guarded: boolean
+	/** Names that are the caller, or an account that agreed. */
+	callerNames: string[]
+	/** Ids of values that a stored list or a signature allows. */
+	approved?: string[]
+	/** Stored variables that still are zero, false or empty. */
+	empty?: string[]
+	/** Names that equal something stored, such as `from` in `ownerOf[id] == from`. */
+	stored?: string[]
+}
+
+export const NO_PROOF: Proof = { guarded: false, callerNames: [] }
+const GUARDED: Proof = { guarded: true, callerNames: [] }
+
+/** Numbers that ordinary users have too, so a minimum does not make them an authority. */
+const VALUE_NAME_RE =
+	/bal|allowance|allowed$|amount|deposit|stake|share|nonce|time|last|count|claim|vote|credit|debt|reward|point|contribut|donat|spent|paid/i
+const AUTHORITY_WORD_RE = /(owner|role|auth|admin|access|only|cancall|approved|permission)(?!less)/i
+const LOOKUP_NAME_RE = /^_*(contains|has|is|can)(?=[A-Z_]|$)/
+const OTHER_LOOKUP_RE =
+	/contract|block|black|paus|frozen|freez|ban|sanction|exclu|human|eoa|empty|zero|claim|vote/i
+/** Calls that say whether a signature or proof is valid. */
+const PROOF_CALL_RE =
+	/^_*(isValid\w*Signature\w*|verify((Multi)?Proof|Calldata|Sig(nature)?|Merkle|Tx|Claim)?\w{0,8})$/
+const VALUE_CHECK_RE = /^_*verify\w*(Fee|Amount|Price|Limit|Max|Min|Param|Input|Config)/
+
+/** Both hold. */
+export function both(left: Proof, right: Proof): Proof {
+	const callerNames = [...left.callerNames, ...right.callerNames]
+	const stored = [...(left.stored ?? []), ...(right.stored ?? [])]
+	return {
+		// The stored owner agreed.
+		guarded: left.guarded || right.guarded || callerNames.some((name) => stored.includes(name)),
+		callerNames,
+		stored,
+		approved: [...(left.approved ?? []), ...(right.approved ?? [])],
+		empty: [...(left.empty ?? []), ...(right.empty ?? [])],
+	}
+}
+
+/** Only one of the two is known to hold. */
+export function either(left: Proof, right: Proof): Proof {
+	if (left.guarded && right.guarded) {
+		return GUARDED
+	}
+
+	// `owner == msg.sender || isOperator[owner][msg.sender]`: owner agreed either way.
+	if (left.guarded || right.guarded) {
+		return { ...(left.guarded ? right : left), guarded: false }
+	}
+
+	const shared = (a: string[] = [], b: string[] = []): string[] => a.filter((x) => b.includes(x))
+	return {
+		guarded: false,
+		callerNames: shared(left.callerNames, right.callerNames),
+		approved: shared(left.approved, right.approved),
+		empty: shared(left.empty, right.empty),
+	}
+}
+
+/** What is proven about the caller when the expression has the given truth value. */
+export function readGuard(
+	expression: ASTNode,
+	truth: boolean,
+	scope: Scope,
+	fuel = { left: 200 },
+): Proof {
+	const node = unwrapParens(expression)
+	fuel.left -= 1
+
+	if (fuel.left < 0) {
+		return NO_PROOF
+	}
+
+	if (node.type === "UnaryOperation" && node.operator === "!") {
+		return readGuard(node.subExpression as ASTNode, !truth, scope, fuel)
+	}
+
+	if (node.type === "BinaryOperation") {
+		const left = node.left as ASTNode
+		const right = node.right as ASTNode
+
+		if (node.operator === "&&" || node.operator === "||") {
+			const combine = (node.operator === "&&") === truth ? both : either
+			return combine(readGuard(left, truth, scope, fuel), readGuard(right, truth, scope, fuel))
+		}
+
+		if (node.operator === "==" || node.operator === "!=") {
+			return readEquality(left, right, (node.operator === "==") === truth, scope, fuel)
+		}
+
+		return readMinimum(node.operator, left, right, truth, scope)
+	}
+
+	if (node.type === "Identifier") {
+		const { initial, from } = scope.locals.get(node.name) ?? {}
+		if (initial) {
+			const proof = readGuard(initial, truth, from ?? scope, fuel)
+			// Names of another function mean something else here.
+			return from ? { ...NO_PROOF, guarded: proof.guarded } : proof
+		}
+	}
+
+	if (node.type === "FunctionCall") {
+		return readCall(node, truth, scope, fuel)
+	}
+
+	if (node.type === "Conditional") {
+		const pick =
+			node.trueExpression.type === "BooleanLiteral" ? node.trueExpression.value : undefined
+		const other =
+			node.falseExpression.type === "BooleanLiteral" ? node.falseExpression.value : undefined
+		return pick === undefined || other === undefined || pick === other
+			? NO_PROOF
+			: readGuard(node.condition as ASTNode, truth === pick, scope, fuel)
+	}
+
+	if (!truth) {
+		return emptyVariable(node, scope)
+	}
+	return callerLookup(node, scope) !== undefined ? GUARDED : approvedBy(node, scope)
+}
+
+/** `!initialized`, `owner == address(0)` */
+function emptyVariable(node: ASTNode, scope: Scope): Proof {
+	const slot = scope.slotOf(unwrapParens(node))
+	return slot?.keys.every((key) => key.id) ? { ...NO_PROOF, empty: [nameOfSlot(slot)] } : NO_PROOF
+}
+
+/** The same text for the same stored value. */
+export function nameOfSlot({ variable, member, keys }: Slot): string {
+	return [variable, member ?? "", ...keys.map((key) => key.id ?? "")].join(".")
+}
+
+/** `allowed[target]`, or `queued[id]` where id is a hash of the values. */
+function approvedBy(node: ASTNode, scope: Scope, depth = 0): Proof {
+	const current = unwrapParens(node)
+	const slot = scope.slotOf(current)
+
+	if (slot && slot.keys.length > 0 && !VALUE_NAME_RE.test(slot.variable)) {
+		const index = current.type === "IndexAccess" ? pathOf(current.index as ASTNode) : undefined
+		return {
+			...NO_PROOF,
+			approved: slot.keys.flatMap((key) => [...(key.id ? [key.id] : []), ...(key.madeOf ?? [])]),
+			stored: index && slot.keys.at(-1)?.kind === "param" ? [index] : [],
+		}
+	}
+
+	if (current.type === "Identifier" && depth < 4) {
+		const { initial, from } = scope.locals.get(current.name) ?? {}
+		return initial ? approvedBy(initial, from ?? scope, depth + 1) : NO_PROOF
+	}
+
+	// `operation.ready` of a stored struct
+	return current.type === "MemberAccess" && !slot && depth < 4
+		? approvedBy(current.expression as ASTNode, scope, depth + 1)
+		: NO_PROOF
+}
+
+/** The same for a lookup by hash, such as `votes[id] >= quorum`. */
+function approvedByHash(node: ASTNode, scope: Scope): Proof {
+	const slot = scope.slotOf(unwrapParens(node))
+	const approved = slot?.keys.flatMap((key) => key.madeOf ?? []) ?? []
+	return { ...NO_PROOF, approved }
+}
+
+function readEquality(
+	left: ASTNode,
+	right: ASTNode,
+	equal: boolean,
+	scope: Scope,
+	fuel: { left: number },
+): Proof {
+	const sides = [unwrapParens(left), unwrapParens(right)]
+	const stored: string[] = []
+
+	// Only what went into the hash is approved.
+	const hashes = equal ? sides.filter((_, index) => isStoredHash(sides[1 - index], scope)) : []
+	const hash = hashes.map((side) => scope.originOf(side)).find(({ madeOf }) => madeOf)
+	if (hash) {
+		// `keccak256(abi.encode(msg.sender)) == ownerHash`
+		const isCaller = Boolean(hash.isForCaller) && hash.madeOf?.length === 0
+		return { ...NO_PROOF, guarded: isCaller, approved: hash.madeOf }
+	}
+
+	for (const [side, other] of [sides, [sides[1], sides[0]]]) {
+		const account = scope.originOf(side)
+		const path = pathOf(side)
+		if (equal && path && account.kind === "param" && scope.originOf(other).kind === "state") {
+			stored.push(path)
+		}
+		if (equal && isAccount(account)) {
+			const proof = readOperand(other, scope)
+			// A signer that the caller names freely approves nothing.
+			const isBound = proof.guarded || isMadeOf(scope.originOf(other), account)
+			return { ...proof, approved: isBound ? account.madeOf : [] }
+		}
+
+		if (other.type === "BooleanLiteral") {
+			return readGuard(side, equal === other.value, scope, fuel)
+		}
+
+		// `IERC1271(owner).isValidSignature(hash, signature) == MAGIC_VALUE`
+		if (equal && side.type === "FunctionCall" && isProofCall(side)) {
+			return readProof(side, scope)
+		}
+
+		// Permissions stored as numbers or enums: `wards[msg.sender] == 1`.
+		const lookup = callerLookup(side, scope)
+		const origin = scope.originOf(other)
+		if (lookup !== undefined && origin.kind === "constant" && !VALUE_NAME_RE.test(lookup)) {
+			return equal !== Boolean(origin.isZero) ? GUARDED : NO_PROOF
+		}
+
+		if (origin.kind === "constant" && lookup === undefined) {
+			if (equal && origin.isZero) {
+				return emptyVariable(side, scope)
+			}
+			if (equal !== Boolean(origin.isZero)) {
+				return approvedBy(side, scope)
+			}
+		}
+	}
+
+	return { ...NO_PROOF, stored }
+}
+
+/** A `bytes32` that the contract keeps, such as a Merkle root. */
+function isStoredHash(node: ASTNode, scope: Scope): boolean {
+	const slot = scope.slotOf(node)
+	let type = slot && scope.model?.stateVariables.get(slot.variable)?.typeName
+	while (type?.type === "Mapping") {
+		type = type.valueType as ASTNode
+	}
+	return (
+		type?.type === "ElementaryTypeName" && type.name === "bytes32" && !slot?.keys.some(isAccount)
+	)
+}
+
+/** Whether the value, or the struct it is part of, went into the hash. */
+function isMadeOf(value: Origin, hash: Origin): boolean {
+	const { id } = value
+	return Boolean(id && hash.madeOf?.some((part) => id === part || id.startsWith(`${part}.`)))
+}
+
+/** `level[msg.sender] >= 3` */
+function readMinimum(
+	operator: string,
+	left: ASTNode,
+	right: ASTNode,
+	truth: boolean,
+	scope: Scope,
+): Proof {
+	if (!["<", "<=", ">", ">="].includes(operator)) {
+		return NO_PROOF
+	}
+
+	const isLeftMinimum = operator.startsWith(">") === truth
+	const onLeft = callerLookup(left, scope)
+	const lookup = onLeft ?? callerLookup(right, scope)
+	if (lookup === undefined) {
+		return approvedByHash(isLeftMinimum ? left : right, scope)
+	}
+	if (VALUE_NAME_RE.test(lookup)) {
+		return NO_PROOF
+	}
+
+	const limit = scope.originOf(onLeft === undefined ? left : right)
+	const isMinimum = (operator.startsWith(">") === (onLeft !== undefined)) === truth
+	// `x >= 0` holds for everyone, `x > 0` does not.
+	const isStrict = (operator.length === 1) === truth
+	// `validUntil[msg.sender] >= block.timestamp`
+	if (limit.isBlockValue) {
+		return isMinimum && /until|expir|deadline|valid/i.test(lookup) ? GUARDED : NO_PROOF
+	}
+	return limit.kind === "constant" && isMinimum && (isStrict || !limit.isZero) ? GUARDED : NO_PROOF
+}
+
+function readCall(node: FunctionCall, truth: boolean, scope: Scope, fuel: { left: number }): Proof {
+	const name = getCallName(node) ?? ""
+	const args = node.arguments as ASTNode[]
+	const returned = scope.returnedBy(node)
+	const inner = returned
+		? readGuard(returned.expression, truth, returned.scope, fuel)
+		: truth
+			? readReturns(node, scope, fuel)
+			: undefined
+
+	if (inner) {
+		const { proof, parameters } =
+			"proof" in inner ? inner : { proof: inner, parameters: returned?.target.fn.parameters ?? [] }
+		const callerNames = proof.callerNames.flatMap((inner) => {
+			const [first, ...rest] = inner.split(".")
+			const argument = args[parameters.findIndex((parameter) => parameter.name === first)]
+			const path = argument && pathOf(argument)
+			return path ? [[path, ...rest].join(".")] : []
+		})
+		// `verify(..)` of a library that only hashes, as long as it does not just return true.
+		const provesNothing = !proof.guarded && callerNames.length === 0
+		const isFixed = returned?.expression.type === "BooleanLiteral"
+		return provesNothing && truth && !isFixed && isProofCall(node)
+			? readProof(node, scope)
+			: { ...proof, callerNames }
+	}
+
+	if (!truth) {
+		return NO_PROOF
+	}
+
+	const hasAccount = args.some((argument) => isAccount(scope.originOf(argument)))
+
+	if (AUTHORITY_WORD_RE.test(name) && (args.length === 0 || hasAccount)) {
+		return GUARDED
+	}
+
+	if (LOOKUP_NAME_RE.test(name) && hasAccount && !OTHER_LOOKUP_RE.test(name)) {
+		return GUARDED
+	}
+
+	return isProofCall(node) ? readProof(node, scope) : NO_PROOF
+}
+
+/** What must hold for a longer helper function to return true. */
+function readReturns(
+	node: FunctionCall,
+	scope: Scope,
+	fuel: { left: number },
+): { proof: Proof; parameters: Array<{ name: string }> } | undefined {
+	const call = scope.depth < MAX_HELPER_DEPTH ? scope.resolve(node) : undefined
+	const body = call?.target.fn.node.body
+	if (!call || !body) {
+		return undefined
+	}
+
+	const { fn, contract, model } = call.target
+	const inner = Scope.forFunction(model, contract, fn, call.bindings, scope)
+	const proofs: Proof[] = []
+	const add = (known: Proof, value: ASTNode): void => {
+		if (value.type !== "BooleanLiteral") {
+			proofs.push(both(known, readGuard(value, true, inner, fuel)))
+		} else if (value.value) {
+			proofs.push(known)
+		}
+	}
+
+	/** Returns what is known afterwards, or undefined when the function has ended. */
+	const run = (statement: ASTNode, known: Proof): Proof | undefined => {
+		switch (statement.type) {
+			case "Block": {
+				let current: Proof | undefined = known
+				for (const child of statement.statements as ASTNode[]) {
+					current = current && run(child, current)
+				}
+				return current
+			}
+			case "VariableDeclarationStatement":
+				inner.declare(statement)
+				return known
+			case "RevertStatement":
+				return undefined
+			case "ReturnStatement":
+				if (statement.expression) {
+					add(known, statement.expression as ASTNode)
+				}
+				return undefined
+			case "IfStatement": {
+				const condition = statement.condition as ASTNode
+				const [yes, no] = [true, false].map((truth) =>
+					both(known, readGuard(condition, truth, inner, fuel)),
+				)
+				const first = run(statement.trueBody as ASTNode, yes)
+				const second = statement.falseBody ? run(statement.falseBody as ASTNode, no) : no
+				return first && second ? known : (first ?? second)
+			}
+			case "ForStatement":
+				if (statement.initExpression) {
+					inner.declare(statement.initExpression as ASTNode)
+				}
+				run(statement.body as ASTNode, known)
+				return known
+			case "WhileStatement":
+				run(statement.body as ASTNode, known)
+				return known
+			case "ExpressionStatement": {
+				const value = statement.expression as ASTNode | null
+				if (value?.type === "BinaryOperation" && value.operator === "=") {
+					const isResult = value.left.type === "Identifier" && value.left.name === fn.returns[0]
+					if (isResult && fn.returns[0]) {
+						add(known, unwrapParens(value.right as ASTNode))
+					}
+				}
+				const isRequire = value?.type === "FunctionCall" && getCallName(value) === "require"
+				return isRequire && value.arguments[0]
+					? both(known, readGuard(value.arguments[0] as ASTNode, true, inner, fuel))
+					: known
+			}
+			default:
+				return known
+		}
+	}
+
+	run(body, NO_PROOF)
+	const proof = proofs.length > 0 ? proofs.reduce(either) : NO_PROOF
+	return { proof, parameters: fn.parameters }
+}
+
+function isProofCall(node: FunctionCall): boolean {
+	const name = getCallName(node) ?? ""
+	return PROOF_CALL_RE.test(name) && !VALUE_CHECK_RE.test(name)
+}
+
+/** The stored variable in `admins[msg.sender]`, also through a struct, a pointer or a copy. */
+function callerLookup(expression: ASTNode, scope: Scope, depth = 0): string | undefined {
+	const node = unwrapParens(expression)
+	const slot = scope.slotOf(node)
+
+	if (slot?.keys.some(isAccount)) {
+		return node.type === "MemberAccess" ? `${slot.variable}.${node.memberName}` : slot.variable
+	}
+
+	if (depth > 4) {
+		return undefined
+	}
+
+	if (node.type === "Identifier") {
+		const { initial, from } = scope.locals.get(node.name) ?? {}
+		return initial && callerLookup(initial, from ?? scope, depth + 1)
+	}
+
+	// `roles[msg.sender] & 2`
+	if (node.type === "BinaryOperation" && ["&", ">>"].includes(node.operator)) {
+		return (
+			callerLookup(node.left as ASTNode, scope, depth + 1) ??
+			callerLookup(node.right as ASTNode, scope, depth + 1)
+		)
+	}
+
+	// `allowance(owner, msg.sender)`
+	const returned = node.type === "FunctionCall" ? scope.returnedBy(node) : undefined
+	if (returned) {
+		return callerLookup(returned.expression, returned.scope, depth + 1)
+	}
+
+	if (node.type === "MemberAccess") {
+		const base = callerLookup(node.expression as ASTNode, scope, depth + 1)
+		return base === undefined ? undefined : `${base}.${node.memberName}`
+	}
+
+	return undefined
+}
+
+/** The caller equals this expression: does that limit who may call? */
+function readOperand(expression: ASTNode, scope: Scope): Proof {
+	const node = unwrapParens(expression)
+	const origin = scope.originOf(node)
+
+	if (origin.kind === "param") {
+		const path = pathOf(node)
+		return { guarded: false, callerNames: path ? [path] : [] }
+	}
+
+	// `registry.owner()` of a registry that the caller chose: the caller owns that registry.
+	const callee = node.type === "FunctionCall" ? unwrapCallee(node.expression as ASTNode) : undefined
+	if (origin.kind === "call" && !origin.isSigner && callee?.type === "MemberAccess") {
+		const receiver = callee.expression as ASTNode
+		if (scope.originOf(receiver).kind === "param") {
+			const path = innerPath(receiver)
+			return { guarded: false, callerNames: path ? [path] : [] }
+		}
+	}
+
+	// Nobody can call from address(0), and anyone can sign.
+	const limits = ["state", "constant", "call", "self"].includes(origin.kind)
+	return { guarded: limits && !origin.isSigner && !origin.isZero, callerNames: [] }
+}
+
+/** A valid proof only limits the caller when it is checked against something stored. */
+function readProof(node: FunctionCall, scope: Scope): Proof {
+	const callee = unwrapCallee(node.expression as ASTNode)
+	const receiver = callee.type === "MemberAccess" ? [callee.expression as ASTNode] : []
+	const parts = [...receiver, ...(node.arguments as ASTNode[])]
+	const isAuthority = (part: ASTNode): boolean => {
+		const current = unwrapParens(part)
+		const { kind } = scope.originOf(current)
+		const isGetter =
+			current.type === "FunctionCall" &&
+			current.arguments.length === 0 &&
+			unwrapCallee(current.expression as ASTNode).type === "Identifier"
+		return (["state", "constant"].includes(kind) && !containsOnlyLiterals(current)) || isGetter
+	}
+
+	if (parts.some(isAuthority)) {
+		return GUARDED
+	}
+
+	// `isValidSignatureNow(owner, hash, signature)`: owner agreed to this call.
+	const isSignature = /Signature/.test(getCallName(node) ?? "")
+	const callerNames = isSignature
+		? parts.flatMap((part) => {
+				const path = innerPath(part)
+				const origin = scope.originOf(part)
+				const isAddress = origin.isAddress || (path?.includes(".") && origin.kind === "param")
+				return origin.kind === "param" && isAddress && path ? [path] : []
+			})
+		: []
+	return { guarded: false, callerNames }
+}
+
+/** `owner` in `IERC1271(owner)`. */
+function innerPath(node: ASTNode): string | undefined {
+	const current = unwrapParens(node)
+	if (current.type === "FunctionCall" && current.arguments.length === 1) {
+		return innerPath(current.arguments[0] as ASTNode)
+	}
+	return pathOf(current)
+}
+
+function containsOnlyLiterals(node: ASTNode): boolean {
+	let identifiers = false
+	walkAst(node, ({ node: current }) => {
+		if (current.type === "Identifier" && !["payable", "address"].includes(current.name)) {
+			identifiers = true
+		}
+	})
+	return !identifiers
+}
+
+/** `user != address(0)` where user is the caller: true for every real call. */
+export function comparesCallerToZero(condition: ASTNode, scope: Scope): boolean {
+	const node = unwrapParens(condition)
+	if (node.type !== "BinaryOperation" || node.operator !== "!=") {
+		return false
+	}
+
+	const left = scope.originOf(node.left as ASTNode)
+	const right = scope.originOf(node.right as ASTNode)
+	return (
+		(left.kind === "caller" && Boolean(right.isZero)) ||
+		(right.kind === "caller" && Boolean(left.isZero))
+	)
+}
+
+/** True when a path that takes nothing from the caller is fine: the caller acts on their own account. */
+export function needsNoPayment(condition: ASTNode, truth: boolean, scope: Scope): boolean {
+	const node = unwrapParens(condition)
+
+	if (node.type === "UnaryOperation" && node.operator === "!") {
+		return needsNoPayment(node.subExpression as ASTNode, !truth, scope)
+	}
+	if (node.type !== "BinaryOperation") {
+		return truth && callerLookup(node, scope) !== undefined
+	}
+
+	const left = node.left as ASTNode
+	const right = node.right as ASTNode
+	if (node.operator === "&&" || node.operator === "||") {
+		const sides = [left, right].map((side) => needsNoPayment(side, truth, scope))
+		return (node.operator === "&&") === truth ? sides.includes(true) : !sides.includes(false)
+	}
+
+	const isEqual = node.operator === "==" || node.operator === "!="
+	if (isEqual) {
+		if ((node.operator === "==") !== truth) {
+			return false
+		}
+		const isOwnAccount = [left, right].some((side) => isAccount(scope.originOf(side)))
+		// An allowance without limit, or an amount of zero.
+		const isUnlimited = callerLookup(left, scope) ?? callerLookup(right, scope)
+		const isZero = [left, right].some((side) => scope.originOf(side).isZero)
+		return isOwnAccount || isUnlimited !== undefined || isZero
+	}
+
+	// `current < type(uint256).max` is false, or `amount > 0` is false.
+	const isLookup = (callerLookup(left, scope) ?? callerLookup(right, scope)) !== undefined
+	const isPositive = node.operator === ">" && Boolean(scope.originOf(right).isZero)
+	return !truth && ((isLookup && node.operator === "<") || isPositive)
+}
+
+/** `require(token.balanceOf(address(this)) >= before + fee)`: the funds have to come back. */
+export function requiresRepayment(condition: ASTNode, truth: boolean, scope: Scope): boolean {
+	const node = unwrapParens(condition)
+	if (node.type !== "BinaryOperation") {
+		return false
+	}
+
+	const sides = [node.left as ASTNode, node.right as ASTNode]
+	if (node.operator === "&&" && truth) {
+		return sides.some((side) => requiresRepayment(side, truth, scope))
+	}
+
+	const [left, right] = sides.map((side) => scope.originOf(side))
+	const isMinimum = [">", ">="].includes(node.operator) === truth
+	return (
+		["<", "<=", ">", ">="].includes(node.operator) &&
+		Boolean(left.isWholeBalance && right.isWholeBalance) &&
+		(isMinimum ? left : right).kind === "call"
+	)
+}

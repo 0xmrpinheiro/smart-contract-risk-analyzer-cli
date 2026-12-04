@@ -177,10 +177,10 @@
           </div>
         </div>
         <div class="metrics">
-          <article class="metric"><span class="label">Risk Score</span><div class="value">100/100</div></article>
-          <article class="metric"><span class="label">Critical</span><div class="value">2</div></article>
-          <article class="metric"><span class="label">High</span><div class="value">7</div></article>
-          <article class="metric"><span class="label">Medium</span><div class="value">3</div></article>
+          <article class="metric"><span class="label">Findings</span><div class="value">13</div></article>
+          <article class="metric"><span class="label">Critical</span><div class="value">1</div></article>
+          <article class="metric"><span class="label">High</span><div class="value">10</div></article>
+          <article class="metric"><span class="label">Medium</span><div class="value">2</div></article>
           <article class="metric"><span class="label">Low</span><div class="value">0</div></article>
         </div>
       </section>
@@ -191,26 +191,17 @@
         <button type="button" data-filter="medium">Medium</button>
         <button type="button" data-filter="low">Low</button>
       </section>
+      
       <section class="group">
     <h2>VulnerableVault</h2>
     <article class="finding" data-severity="critical">
-    <header>
-      <strong>delegatecall usage</strong>
-      <span class="severity">critical</span>
-    </header>
-    <p class="rule-meta">delegatecall-usage • execution-context • confidence high</p>
-    <p class="location">contracts/VulnerableVault.sol:30:8 • runPlugin</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.runPlugin uses delegatecall, which can expose storage and execution-context risk.</p>
-    <p class="remediation"><strong>Suggested remediation:</strong> Avoid delegatecall unless the storage layout and trust boundary are explicitly controlled.</p>
-  </article>
-<article class="finding" data-severity="critical">
     <header>
       <strong>selfdestruct usage</strong>
       <span class="severity">critical</span>
     </header>
     <p class="rule-meta">selfdestruct-usage • destructive-operation • confidence high</p>
-    <p class="location">contracts/VulnerableVault.sol:34:8 • emergencyDestroy</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.emergencyDestroy can destroy the contract with selfdestruct.</p>
+    <p class="location">contracts/VulnerableVault.sol:34:9 • emergencyDestroy</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.emergencyDestroy uses selfdestruct, which sends the whole ether balance away. Since EIP-6780 it deletes the code only in the transaction that created the contract.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Remove selfdestruct patterns unless the shutdown flow is intentionally designed and reviewed.</p>
   </article>
 <article class="finding" data-severity="high">
@@ -219,19 +210,29 @@
       <span class="severity">high</span>
     </header>
     <p class="rule-meta">tx-origin-auth • authorization • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:19:16 • insecureWithdraw</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.insecureWithdraw references tx.origin, which is unsafe for authorization decisions.</p>
+    <p class="location">contracts/VulnerableVault.sol:19:17 • insecureWithdraw</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.insecureWithdraw relies on tx.origin, which a malicious contract can pass through.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Use msg.sender or explicit role checks instead of tx.origin for access control.</p>
   </article>
 <article class="finding" data-severity="high">
     <header>
-      <strong>External call before state update</strong>
+      <strong>Low-level call before state update</strong>
       <span class="severity">high</span>
     </header>
     <p class="rule-meta">external-call-before-state-update • reentrancy • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:20:33 • insecureWithdraw</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.insecureWithdraw performs an external call before updating contract state.</p>
+    <p class="location">contracts/VulnerableVault.sol:20:23 • insecureWithdraw</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.insecureWithdraw makes a low-level call before it updates stored state.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Apply checks-effects-interactions and update critical state before external calls.</p>
+  </article>
+<article class="finding" data-severity="high">
+    <header>
+      <strong>Unchecked low-level call result</strong>
+      <span class="severity">high</span>
+    </header>
+    <p class="rule-meta">unchecked-low-level-call • error-handling • confidence high</p>
+    <p class="location">contracts/VulnerableVault.sol:20:23 • insecureWithdraw</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.insecureWithdraw stores the result of a low-level call in ok but never checks it.</p>
+    <p class="remediation"><strong>Suggested remediation:</strong> Capture and validate the return value of low-level calls before continuing execution.</p>
   </article>
 <article class="finding" data-severity="high">
     <header>
@@ -239,8 +240,8 @@
       <span class="severity">high</span>
     </header>
     <p class="rule-meta">missing-access-control • authorization • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:25:4 • uncheckedPayout</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.uncheckedPayout appears sensitive but lacks obvious access control.</p>
+    <p class="location">contracts/VulnerableVault.sol:25:5 • uncheckedPayout</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.uncheckedPayout makes a low-level call to an address that is not fixed, and no access check was found.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.</p>
   </article>
 <article class="finding" data-severity="high">
@@ -249,7 +250,7 @@
       <span class="severity">high</span>
     </header>
     <p class="rule-meta">unchecked-low-level-call • error-handling • confidence high</p>
-    <p class="location">contracts/VulnerableVault.sol:26:8 • uncheckedPayout</p>
+    <p class="location">contracts/VulnerableVault.sol:26:9 • uncheckedPayout</p>
     <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.uncheckedPayout ignores the result of a low-level call.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Capture and validate the return value of low-level calls before continuing execution.</p>
   </article>
@@ -259,9 +260,19 @@
       <span class="severity">high</span>
     </header>
     <p class="rule-meta">missing-access-control • authorization • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:29:4 • runPlugin</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.runPlugin appears sensitive but lacks obvious access control.</p>
+    <p class="location">contracts/VulnerableVault.sol:29:5 • runPlugin</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.runPlugin makes a low-level delegatecall to an address that is not fixed, and no access check was found.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.</p>
+  </article>
+<article class="finding" data-severity="high">
+    <header>
+      <strong>delegatecall usage</strong>
+      <span class="severity">high</span>
+    </header>
+    <p class="rule-meta">delegatecall-usage • execution-context • confidence high</p>
+    <p class="location">contracts/VulnerableVault.sol:30:9 • runPlugin</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.runPlugin uses delegatecall, which can expose storage and execution-context risk.</p>
+    <p class="remediation"><strong>Suggested remediation:</strong> Avoid delegatecall unless the storage layout and trust boundary are explicitly controlled.</p>
   </article>
 <article class="finding" data-severity="high">
     <header>
@@ -269,7 +280,7 @@
       <span class="severity">high</span>
     </header>
     <p class="rule-meta">unchecked-low-level-call • error-handling • confidence high</p>
-    <p class="location">contracts/VulnerableVault.sol:30:8 • runPlugin</p>
+    <p class="location">contracts/VulnerableVault.sol:30:9 • runPlugin</p>
     <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.runPlugin ignores the result of a low-level call.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Capture and validate the return value of low-level calls before continuing execution.</p>
   </article>
@@ -279,8 +290,18 @@
       <span class="severity">high</span>
     </header>
     <p class="rule-meta">missing-access-control • authorization • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:33:4 • emergencyDestroy</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.emergencyDestroy appears sensitive but lacks obvious access control.</p>
+    <p class="location">contracts/VulnerableVault.sol:33:5 • emergencyDestroy</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.emergencyDestroy can run selfdestruct, and no access check was found.</p>
+    <p class="remediation"><strong>Suggested remediation:</strong> Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.</p>
+  </article>
+<article class="finding" data-severity="high">
+    <header>
+      <strong>Missing access control on sensitive function</strong>
+      <span class="severity">high</span>
+    </header>
+    <p class="rule-meta">missing-access-control • authorization • confidence medium</p>
+    <p class="location">contracts/VulnerableVault.sol:47:5 • setFee</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.setFee changes balances for any address, and no access check was found.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.</p>
   </article>
 <article class="finding" data-severity="medium">
@@ -289,28 +310,18 @@
       <span class="severity">medium</span>
     </header>
     <p class="rule-meta">weak-randomness • entropy • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:38:50 • drawRandomWinner</p>
+    <p class="location">contracts/VulnerableVault.sol:38:16 • drawRandomWinner</p>
     <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.drawRandomWinner uses block-controlled values in a randomness-like expression.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Use a verifiable randomness source or a commit-reveal design instead of block-derived entropy.</p>
   </article>
 <article class="finding" data-severity="medium">
     <header>
-      <strong>Timestamp or block value used as randomness</strong>
-      <span class="severity">medium</span>
-    </header>
-    <p class="rule-meta">weak-randomness • entropy • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:38:67 • drawRandomWinner</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.drawRandomWinner uses block-controlled values in a randomness-like expression.</p>
-    <p class="remediation"><strong>Suggested remediation:</strong> Use a verifiable randomness source or a commit-reveal design instead of block-derived entropy.</p>
-  </article>
-<article class="finding" data-severity="medium">
-    <header>
-      <strong>Unbounded loop over storage or user-controlled collections</strong>
+      <strong>Loop bound depends on storage</strong>
       <span class="severity">medium</span>
     </header>
     <p class="rule-meta">unbounded-storage-loop • gas • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:42:8 • airdrop</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.airdrop contains a loop with a storage- or input-dependent bound.</p>
+    <p class="location">contracts/VulnerableVault.sol:42:9 • airdrop</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.airdrop contains a loop whose end depends on stored state.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Bound loop sizes, batch work, or move untrusted iteration out of state-changing paths.</p>
   </article>
   </section>
@@ -322,7 +333,6 @@
       </section>
     </main>
     <script>
-      const findings = [{"ruleId":"delegatecall-usage","title":"delegatecall usage","severity":"critical","confidence":"high","category":"execution-context","message":"Function VulnerableVault.runPlugin uses delegatecall, which can expose storage and execution-context risk.","remediation":"Avoid delegatecall unless the storage layout and trust boundary are explicitly controlled.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":30,"column":8},"contractName":"VulnerableVault","functionName":"runPlugin"},{"ruleId":"selfdestruct-usage","title":"selfdestruct usage","severity":"critical","confidence":"high","category":"destructive-operation","message":"Function VulnerableVault.emergencyDestroy can destroy the contract with selfdestruct.","remediation":"Remove selfdestruct patterns unless the shutdown flow is intentionally designed and reviewed.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":34,"column":8},"contractName":"VulnerableVault","functionName":"emergencyDestroy"},{"ruleId":"tx-origin-auth","title":"tx.origin used for authorization","severity":"high","confidence":"medium","category":"authorization","message":"Function VulnerableVault.insecureWithdraw references tx.origin, which is unsafe for authorization decisions.","remediation":"Use msg.sender or explicit role checks instead of tx.origin for access control.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":19,"column":16},"contractName":"VulnerableVault","functionName":"insecureWithdraw"},{"ruleId":"external-call-before-state-update","title":"External call before state update","severity":"high","confidence":"medium","category":"reentrancy","message":"Function VulnerableVault.insecureWithdraw performs an external call before updating contract state.","remediation":"Apply checks-effects-interactions and update critical state before external calls.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":20,"column":33},"contractName":"VulnerableVault","functionName":"insecureWithdraw"},{"ruleId":"missing-access-control","title":"Missing access control on sensitive function","severity":"high","confidence":"medium","category":"authorization","message":"Function VulnerableVault.uncheckedPayout appears sensitive but lacks obvious access control.","remediation":"Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":25,"column":4},"contractName":"VulnerableVault","functionName":"uncheckedPayout"},{"ruleId":"unchecked-low-level-call","title":"Unchecked low-level call result","severity":"high","confidence":"high","category":"error-handling","message":"Function VulnerableVault.uncheckedPayout ignores the result of a low-level call.","remediation":"Capture and validate the return value of low-level calls before continuing execution.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":26,"column":8},"contractName":"VulnerableVault","functionName":"uncheckedPayout"},{"ruleId":"missing-access-control","title":"Missing access control on sensitive function","severity":"high","confidence":"medium","category":"authorization","message":"Function VulnerableVault.runPlugin appears sensitive but lacks obvious access control.","remediation":"Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":29,"column":4},"contractName":"VulnerableVault","functionName":"runPlugin"},{"ruleId":"unchecked-low-level-call","title":"Unchecked low-level call result","severity":"high","confidence":"high","category":"error-handling","message":"Function VulnerableVault.runPlugin ignores the result of a low-level call.","remediation":"Capture and validate the return value of low-level calls before continuing execution.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":30,"column":8},"contractName":"VulnerableVault","functionName":"runPlugin"},{"ruleId":"missing-access-control","title":"Missing access control on sensitive function","severity":"high","confidence":"medium","category":"authorization","message":"Function VulnerableVault.emergencyDestroy appears sensitive but lacks obvious access control.","remediation":"Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":33,"column":4},"contractName":"VulnerableVault","functionName":"emergencyDestroy"},{"ruleId":"weak-randomness","title":"Timestamp or block value used as randomness","severity":"medium","confidence":"medium","category":"entropy","message":"Function VulnerableVault.drawRandomWinner uses block-controlled values in a randomness-like expression.","remediation":"Use a verifiable randomness source or a commit-reveal design instead of block-derived entropy.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":38,"column":50},"contractName":"VulnerableVault","functionName":"drawRandomWinner"},{"ruleId":"weak-randomness","title":"Timestamp or block value used as randomness","severity":"medium","confidence":"medium","category":"entropy","message":"Function VulnerableVault.drawRandomWinner uses block-controlled values in a randomness-like expression.","remediation":"Use a verifiable randomness source or a commit-reveal design instead of block-derived entropy.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":38,"column":67},"contractName":"VulnerableVault","functionName":"drawRandomWinner"},{"ruleId":"unbounded-storage-loop","title":"Unbounded loop over storage or user-controlled collections","severity":"medium","confidence":"medium","category":"gas","message":"Function VulnerableVault.airdrop contains a loop with a storage- or input-dependent bound.","remediation":"Bound loop sizes, batch work, or move untrusted iteration out of state-changing paths.","location":{"filePath":"C:\\Users\\mppin\\Documents\\GitHub\\smart-contract-risk-analyzer\\test\\fixtures\\plain-project\\contracts\\VulnerableVault.sol","relativePath":"contracts/VulnerableVault.sol","line":42,"column":8},"contractName":"VulnerableVault","functionName":"airdrop"}];
       const buttons = document.querySelectorAll("[data-filter]");
       const cards = document.querySelectorAll(".finding");
       const groups = document.querySelectorAll(".group");

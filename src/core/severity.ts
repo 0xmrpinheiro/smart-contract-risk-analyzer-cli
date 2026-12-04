@@ -1,5 +1,5 @@
-import { SEVERITY_LEVELS } from "./constants"
 import type { Finding, Severity, SummaryCounts, TriggeredRuleSummary } from "./types"
+import { compareText } from "./utils"
 
 const severityRank: Record<Severity, number> = {
 	low: 0,
@@ -32,13 +32,6 @@ export function summarizeFindings(findings: Finding[]): SummaryCounts {
 	return summary
 }
 
-export function calculateScoreFromSummary(summary: SummaryCounts): number {
-	return Math.min(
-		100,
-		summary.critical * 40 + summary.high * 20 + summary.medium * 8 + summary.low * 3,
-	)
-}
-
 export function sortFindings(findings: Finding[]): Finding[] {
 	return [...findings].sort((left, right) => {
 		const severityDelta = compareSeverity(right.severity, left.severity)
@@ -48,14 +41,14 @@ export function sortFindings(findings: Finding[]): Finding[] {
 		}
 
 		if (left.location.relativePath !== right.location.relativePath) {
-			return left.location.relativePath.localeCompare(right.location.relativePath)
+			return compareText(left.location.relativePath, right.location.relativePath)
 		}
 
 		if (left.location.line !== right.location.line) {
 			return left.location.line - right.location.line
 		}
 
-		return left.ruleId.localeCompare(right.ruleId)
+		return compareText(left.ruleId, right.ruleId)
 	})
 }
 
@@ -81,14 +74,6 @@ export function summarizeTriggeredRules(findings: Finding[]): TriggeredRuleSumma
 
 	return [...groups.values()].sort((left, right) => {
 		const severityDelta = compareSeverity(right.severity, left.severity)
-		return severityDelta !== 0 ? severityDelta : left.ruleId.localeCompare(right.ruleId)
+		return severityDelta !== 0 ? severityDelta : compareText(left.ruleId, right.ruleId)
 	})
-}
-
-export function assertSeverity(value: string): Severity {
-	if (SEVERITY_LEVELS.includes(value as Severity)) {
-		return value as Severity
-	}
-
-	throw new Error(`Unsupported severity "${value}"`)
 }

@@ -36,5 +36,10 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: Check that the sample reports are up to date
+        shell: bash
+        run: |
+          pnpm docs:examples
+          git diff --exit-code docs/examples
       - name: Run the documented quickstart
         run: node dist/index.js analyze test/fixtures/plain-project/contracts/SafeVault.sol --no-color --html tmp/scra-report.html --json tmp/scra-report.json

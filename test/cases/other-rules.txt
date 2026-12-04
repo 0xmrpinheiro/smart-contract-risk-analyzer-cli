@@ -1,0 +1,392 @@
+=== re01 classic DAO 0.4 | re:withdraw@high
+pragma solidity ^0.4.19;
+contract D { mapping(address=>uint) credit; function donate(address to) payable { credit[to]+=msg.value; } function withdraw(uint a) { if(credit[msg.sender]>=a){ bool r=msg.sender.call.value(a)(); if(!r) throw; credit[msg.sender]-=a; } } }
+
+=== re02 CEI ok |
+pragma solidity ^0.8.0;
+contract D { mapping(address=>uint) credit; function w() external { uint a=credit[msg.sender]; credit[msg.sender]=0; (bool s,)=msg.sender.call{value:a}(""); require(s); } function w2(uint a) external { uint b=credit[msg.sender]; require(b>=a); unchecked{ credit[msg.sender]=b-a; } (bool s,)=payable(msg.sender).call{value:a,gas:30000}(""); if(!s){ revert(); } } }
+
+=== re03 nonReentrant OZ import |
+pragma solidity ^0.8.0;
+import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+contract D is ReentrancyGuard { mapping(address=>uint) credit; function w() external nonReentrant { uint a=credit[msg.sender]; (bool s,)=msg.sender.call{value:a}(""); require(s); credit[msg.sender]=0; } }
+
+=== re04 OZ ReentrancyGuard inline before/after |
+pragma solidity ^0.8.0;
+abstract contract RG { uint256 private constant NE=1; uint256 private constant E=2; uint256 private _status; error R(); constructor(){_status=NE;} modifier guarded(){ _before(); _; _after(); } function _before() private { if(_status==E) revert R(); _status=E; } function _after() private { _status=NE; } }
+contract D is RG { mapping(address=>uint) credit; function w() external guarded { uint a=credit[msg.sender]; (bool s,)=msg.sender.call{value:a}(""); require(s); credit[msg.sender]=0; } }
+
+=== re05 transient/tload lock |
+pragma solidity ^0.8.24;
+contract D { mapping(address=>uint) credit; modifier nonreentrant { assembly { if tload(0) { revert(0,0) } tstore(0,1) } _; assembly { tstore(0,0) } } function w() external nonreentrant { uint a=credit[msg.sender]; (bool s,)=msg.sender.call{value:a}(""); require(s); credit[msg.sender]=0; } }
+
+=== re06 modifier with lock only pausable | re:w@high
+pragma solidity ^0.8.0;
+contract D { bool paused; mapping(address=>uint) credit; modifier whenNotPaused(){ require(!paused); _; } function w() external whenNotPaused { uint a=credit[msg.sender]; (bool s,)=msg.sender.call{value:a}(""); require(s); credit[msg.sender]=0; } }
+
+=== re07 helper sendValue then write | re:claim@high
+pragma solidity ^0.8.0;
+library Address { function sendValue(address payable r,uint256 a) internal { (bool s,)=r.call{value:a}(""); require(s); } }
+contract D { using Address for address payable; mapping(address=>uint) rewards; function claim() external { uint a=rewards[msg.sender]; payable(msg.sender).sendValue(a); rewards[msg.sender]=0; } }
+
+=== re08 helper lib qualified | re:claim@high
+pragma solidity ^0.8.0;
+library Address { function sendValue(address payable r,uint256 a) internal { (bool s,)=r.call{value:a}(""); require(s); } }
+contract D { mapping(address=>uint) rewards; function claim() external { uint a=rewards[msg.sender]; Address.sendValue(payable(msg.sender),a); rewards[msg.sender]=0; } }
+
+=== re09 loop refunds | loop:refundAll@medium re:refundAll@high
+pragma solidity ^0.8.0;
+contract D { address[] funders; mapping(address=>uint) bal; function refundAll() external { for(uint i=0;i<funders.length;i++){ address f=funders[i]; (bool s,)=f.call{value:bal[f]}(""); require(s); bal[f]=0; } } }
+
+=== re10 loop CEI correct in loop |
+pragma solidity ^0.8.0;
+contract D { mapping(address=>uint) bal; function refund(address[] calldata fs) external { require(fs.length<50); for(uint i=0;i<fs.length;i++){ uint b=bal[fs[i]]; bal[fs[i]]=0; (bool s,)=fs[i].call{value:b}(""); require(s); } } }
+
+=== re11 execute marks done after | re:execute@high
+pragma solidity ^0.8.0;
+contract M { mapping(address=>bool) isOwner; struct T { address to; uint v; bytes d; bool executed; } T[] txs; function execute(uint id) external { require(isOwner[msg.sender]); T storage t=txs[id]; require(!t.executed); (bool s,)=t.to.call{value:t.v}(t.d); require(s); t.executed=true; } }
+
+=== re12 staticcall then write |
+pragma solidity ^0.8.0;
+contract M { uint public price; address immutable oracle; address owner; constructor(address o){oracle=o;} function update() external { (bool s,bytes memory d)=oracle.staticcall(abi.encodeWithSignature("latest()")); require(s); price=abi.decode(d,(uint)); } }
+
+=== re13 transfer then write (2300 gas) |
+pragma solidity ^0.8.0;
+contract M { mapping(address=>uint) b; function w() external { uint a=b[msg.sender]; payable(msg.sender).transfer(a); b[msg.sender]=0; } }
+
+=== re14 storage pointer write after | re:w@high
+pragma solidity ^0.8.0;
+contract M { struct U { uint amt; uint last; } mapping(address=>U) users; function w() external { U storage u=users[msg.sender]; uint a=u.amt; (bool s,)=msg.sender.call{value:a}(""); require(s); u.amt=0; } }
+
+=== re15 memory write after call |
+pragma solidity ^0.8.0;
+contract M { struct U { uint amt; } mapping(address=>U) users; function w() external returns(uint r){ U memory u=users[msg.sender]; delete users[msg.sender]; (bool s,)=msg.sender.call{value:u.amt}(""); require(s); u.amt=0; r=1; } }
+
+=== re16 refund excess then done |
+pragma solidity ^0.8.0;
+contract M { uint price=1; mapping(address=>uint) n; function buy() external payable { require(msg.value>=price); n[msg.sender]+=1; if(msg.value>price){ (bool s,)=msg.sender.call{value:msg.value-price}(""); require(s); } } }
+
+=== re17 refund excess before mint | re:buy@high
+pragma solidity ^0.8.0;
+contract M { uint price=1; uint supply; mapping(address=>uint) n; function buy() external payable { uint c=price; if(msg.value>c){ (bool s,)=msg.sender.call{value:msg.value-c}(""); require(s); } supply++; n[msg.sender]+=1; } }
+
+=== re18 early return branch |
+pragma solidity ^0.8.0;
+contract M { uint x; address t; function f(bool a) external { if(a){ (bool s,)=t.call(""); require(s); return; } x=1; } }
+
+=== re19 try/catch low-level | re:f@high
+pragma solidity ^0.8.0;
+contract M { uint fails; address t; function f() external { (bool s,)=t.call(""); if(!s){ fails+=1; } } }
+
+=== re20 V2 lock (unlocked) with calls | ac:burn@high
+pragma solidity =0.5.16;
+contract P { uint private unlocked=1; uint112 r0; address token0; modifier lock(){ require(unlocked==1,'L'); unlocked=0; _; unlocked=1; } function _safeTransfer(address t,address to,uint v) private { (bool s,bytes memory d)=t.call(abi.encodeWithSelector(0xa9059cbb,to,v)); require(s&&(d.length==0||abi.decode(d,(bool)))); } function burn(address to) external lock { _safeTransfer(token0,to,1); r0=0; } }
+
+=== re21 V3 slot0.unlocked lock |
+pragma solidity =0.7.6;
+contract P { struct S { uint160 p; bool unlocked; } S public slot0; uint128 fees; address t0; modifier lock(){ require(slot0.unlocked,'LOK'); slot0.unlocked=false; _; slot0.unlocked=true; } function collect() external lock { (bool s,)=t0.call(""); require(s); fees=0; } }
+
+=== re22 assembly call then write | re:w@high
+pragma solidity ^0.8.0;
+contract M { mapping(address=>uint) b; function w() external { uint a=b[msg.sender]; assembly { let ok:=call(gas(),caller(),a,0,0,0,0) if iszero(ok){ revert(0,0) } } b[msg.sender]=0; } }
+
+=== re23 modifier does write after _ | re:w@high
+pragma solidity ^0.8.0;
+contract M { mapping(address=>uint) b; uint counter; modifier counted(){ _; b[msg.sender]=0; } function w() external counted { (bool s,)=msg.sender.call{value:b[msg.sender]}(""); require(s); } }
+
+=== re24 internal fn chain two deep | re:w@high
+pragma solidity ^0.8.0;
+contract M { mapping(address=>uint) b; function w() external { _pay(b[msg.sender]); _clear(); } function _pay(uint a) internal { _raw(a); } function _raw(uint a) private { (bool s,)=msg.sender.call{value:a}(""); require(s); } function _clear() internal { delete b[msg.sender]; } }
+
+=== re25 base contract function | re:w@high
+pragma solidity ^0.8.0;
+contract Base { function _send(address to,uint a) internal { (bool s,)=to.call{value:a}(""); require(s); } } contract M is Base { mapping(address=>uint) b; function w() external { uint a=b[msg.sender]; _send(msg.sender,a); b[msg.sender]=0; } }
+
+=== re26 upgradeable guard names |
+pragma solidity ^0.8.0;
+import "@openzeppelin/contracts-upgradeable/security/ReentrancyGuardUpgradeable.sol";
+contract M is ReentrancyGuardUpgradeable { mapping(address=>uint) b; function w() external nonReentrant { (bool s,)=msg.sender.call{value:b[msg.sender]}(""); require(s); b[msg.sender]=0; } }
+
+=== re27 only view counter: emits after |
+pragma solidity ^0.8.0;
+contract M { event E(uint); mapping(address=>uint) b; function w() external { uint a=b[msg.sender]; b[msg.sender]=0; (bool s,)=msg.sender.call{value:a}(""); require(s); emit E(a); } }
+
+=== re28 push after call | re:f@high
+pragma solidity ^0.8.0;
+contract M { address[] done; address t; function f() external { (bool s,)=t.call{value:1}(""); require(s); done.push(msg.sender); } }
+
+=== re29 lock helper on mapping per user |
+pragma solidity ^0.8.0;
+contract M { mapping(address=>bool) locked; mapping(address=>uint) b; function w() external { require(!locked[msg.sender]); locked[msg.sender]=true; (bool s,)=msg.sender.call{value:b[msg.sender]}(""); require(s); b[msg.sender]=0; locked[msg.sender]=false; } }
+
+=== un01 ignored call | ac:a@high ac:c@high unc:a@high unc:b@high unc:c@high
+pragma solidity ^0.8.0;
+contract U { function a(address t) external { t.call(abi.encodeWithSignature("ping()")); } function b(address payable t) external payable { t.send(msg.value); } function c(address t,bytes calldata d) external payable { (,bytes memory r)=t.call{value:msg.value}(d); r; } }
+
+=== un02 all checked |
+pragma solidity ^0.8.0;
+contract U { error F(); event L(bool); address immutable t; constructor(address x){t=x;}
+ function a() external { (bool ok,)=t.call(""); if(!ok) revert F(); }
+ function b() external { (bool ok,bytes memory r)=t.call(""); require(ok,string(r)); }
+ function c() external { (bool ok,)=t.call(""); emit L(ok); }
+ function d() external returns(bool ok){ (ok,)=t.staticcall(""); }
+ function e() external returns(bool,bytes memory){ return t.staticcall(""); }
+ function f() external { require(payable(t).send(1)); }
+ function g() external { if(!payable(t).send(1)) revert(); }
+ function h() external { (bool ok,bytes memory r)=t.call(""); _verify(ok,r); } function _verify(bool ok,bytes memory r) internal pure { if(!ok){ assembly { revert(add(r,32),mload(r)) } } }
+ function i() external { bool ok; bytes memory r; (ok,r)=t.call(""); assert(ok); }
+ function j() external { (bool ok,)=t.call(""); assembly { if iszero(ok) { revert(0,0) } } }
+ function k() external { bool ok=payable(t).send(1); ok=ok&&true; require(ok); } }
+
+=== un03 stored never read | unc:a@high unc:b@high
+pragma solidity ^0.8.0;
+contract U { address t; function a() external { (bool success,)=t.call{value:1}(""); } function b() external { bool sent=payable(t).send(1); } }
+
+=== un04 Address lib functionCall |
+pragma solidity ^0.8.0;
+library Address { function functionCall(address t,bytes memory d) internal returns(bytes memory){ (bool s,bytes memory r)=t.call(d); if(s){ return r; } if(r.length>0){ assembly { revert(add(32,r),mload(r)) } } revert(); } } contract C { using Address for address; address o; function x() external { o.functionCall(""); } }
+
+=== un05 IERC777/mailbox send |
+pragma solidity ^0.8.0;
+interface IERC777 { function send(address,uint256,bytes calldata) external; } interface IBox { function send(uint256 x) external; } contract C { IBox box; IBox[] boxes; mapping(uint=>IBox) m; struct S { IBox b; } S s; function f(IERC777 t) external { t.send(msg.sender,1,""); box.send(1); } function g() external { boxes[0].send(1); } function h() external { m[1].send(2); } function i() external { s.b.send(2); } function j() external { getBox().send(1); } function getBox() internal view returns(IBox){ return box; } }
+
+=== un06 assembly call unchecked | unc:f ac:f | gap
+pragma solidity ^0.8.0;
+contract U { function f(address t) external { assembly { pop(call(gas(),t,0,0,0,0,0)) } } }
+
+=== un07 0.4 call with function sig | unc:a@high
+pragma solidity ^0.4.18;
+contract U { address t; function a() public { t.call(bytes4(keccak256("set(uint256)")),1); } function b() public { require(t.call(bytes4(keccak256("set(uint256)")),1)); } function c() public { if(!t.call.gas(1000).value(1)()) revert(); } }
+
+=== un08 0.4 unchecked value call + send in loop | unc:pay@high unc:r@high ~ac:r@medium
+pragma solidity ^0.4.18;
+contract U { address[] w; function pay() public { for(uint i=0;i<10;i++){ w[i].send(1 ether); } } function r() public { msg.sender.call.value(1)(); } }
+
+=== un09 king of ether | unc:claim@high
+pragma solidity ^0.4.0;
+contract K { address king; uint price; function claim() payable { if(msg.value<price) throw; king.send(price); king=msg.sender; price=msg.value*2; } }
+
+=== un10 success checked only in comment / shadow | re:g@high unc:f@high
+pragma solidity ^0.8.0;
+contract U { address t; bool lastOk; function f() external { (bool ok,)=t.call(""); ok; } function g() external { (lastOk,)=t.call(""); } }
+
+=== un11 multicall results array |
+pragma solidity ^0.8.0;
+contract U { struct R { bool success; bytes data; } function aggregate(address[] calldata t,bytes[] calldata d) external view returns(R[] memory r){ r=new R[](t.length); for(uint i;i<t.length;i++){ (r[i].success,r[i].data)=t[i].staticcall(d[i]); } } }
+
+=== un12 try contract call fine, delegatecall ignored | dc:up@low unc:up@high
+pragma solidity ^0.8.0;
+contract U { address immutable impl; constructor(address i){impl=i;} function up(bytes calldata d) external { impl.delegatecall(d); } }
+
+=== un13 precompile staticcall ignoring by assembly |
+pragma solidity ^0.8.0;
+contract U { function ec(bytes memory i) internal view returns(bytes32 o){ bool ok; assembly { ok:=staticcall(gas(),6,add(i,32),mload(i),0,64) o:=mload(0) } require(ok); } }
+
+=== un14 ternary & or | ac:f@high ac:g@high
+pragma solidity ^0.8.0;
+contract U { function f(address a) external returns(bool){ (bool s,bytes memory d)=a.call(""); return s&&(d.length==0||abi.decode(d,(bool))); } function g(address payable a) external { require(a.send(1)||a.send(2)); } }
+
+=== dc01 minimal proxies severities | ac:exec@high dc:_delegate@high dc:adminExec@high dc:exec@critical dc:lib@low
+pragma solidity ^0.8.0;
+contract D { address owner; address implementation; address immutable LIB; constructor(address l){LIB=l;}
+ fallback() external payable { _delegate(implementation); }
+ function _delegate(address i) internal { (bool s,)=i.delegatecall(msg.data); require(s); }
+ function lib(bytes calldata d) external { (bool s,)=LIB.delegatecall(d); require(s); }
+ function exec(address t,bytes calldata d) external { (bool s,)=t.delegatecall(d); require(s); }
+ function adminExec(address t,bytes calldata d) external { require(msg.sender==owner); (bool s,)=t.delegatecall(d); require(s); } }
+
+=== dc02 multicall self delegatecall low | dc:multicall@low
+pragma solidity ^0.8.0;
+contract M { function multicall(bytes[] calldata data) external returns(bytes[] memory r){ r=new bytes[](data.length); for(uint i=0;i<data.length;i++){ (bool s,bytes memory x)=address(this).delegatecall(data[i]); require(s); r[i]=x; } } }
+
+=== dc03 OZ multicall via Address.functionDelegateCall | dc:functionDelegateCall@high
+pragma solidity ^0.8.0;
+library Address { function functionDelegateCall(address t,bytes memory d) internal returns(bytes memory){ (bool s,bytes memory r)=t.delegatecall(d); require(s); return r; } } contract M { function multicall(bytes[] calldata data) external { for(uint i;i<data.length;i++){ Address.functionDelegateCall(address(this),data[i]); } } }
+
+=== dc04 lib delegate of user target | ac:run@high dc:functionDelegateCall@critical
+pragma solidity ^0.8.0;
+library Address { function functionDelegateCall(address t,bytes memory d) internal returns(bytes memory){ (bool s,bytes memory r)=t.delegatecall(d); require(s); return r; } } contract M { function run(address t,bytes calldata d) external { Address.functionDelegateCall(t,d); } }
+
+=== dc05 assembly with user target | dc:run@critical
+pragma solidity ^0.8.0;
+contract M { function run(address t,bytes memory d) external { assembly { let r:=delegatecall(gas(),t,add(d,32),mload(d),0,0) if iszero(r){ revert(0,0) } } } }
+
+=== dc06 safe module enabled check | dc:execModule@high
+pragma solidity ^0.8.0;
+contract M { mapping(address=>bool) modules; function execModule(address t,bytes calldata d) external { require(modules[msg.sender]); (bool s,)=t.delegatecall(d); require(s); } }
+
+=== dc07 whitelisted target (allowed[t]) | dc:run@critical
+pragma solidity ^0.8.0;
+contract M { mapping(address=>bool) allowedImpl; address owner; function allow(address t) external { require(msg.sender==owner); allowedImpl[t]=true; } function run(address t,bytes calldata d) external { require(allowedImpl[t],"bad impl"); (bool s,)=t.delegatecall(d); require(s); } }
+
+=== sd01 open kill | ac:kill@high sd:kill@critical
+pragma solidity ^0.8.0;
+contract S { function kill(address payable t) external { selfdestruct(t); } }
+
+=== sd02 owner kill medium | sd:kill@medium
+pragma solidity ^0.8.0;
+contract S { address payable owner; modifier onlyOwner { require(msg.sender==owner); _; } function kill() external onlyOwner { selfdestruct(owner); } function close() external { require(msg.sender==owner); _d(); } function _d() private {} }
+
+=== sd03 internal destroy reached openly | ac:finish@high sd:_destroy@critical
+pragma solidity ^0.8.0;
+contract S { address payable o; uint end; function finish() external { require(block.timestamp>end); _destroy(); } function _destroy() internal { selfdestruct(o); } }
+
+=== sd04 assembly selfdestruct | ac:x@high sd:x@critical
+pragma solidity ^0.8.0;
+contract S { function x() external { assembly { selfdestruct(caller()) } } }
+
+=== sd05 constructor/flash deploy | sd:constructor@critical
+pragma solidity ^0.8.0;
+contract S { constructor(address payable t) payable { selfdestruct(t); } }
+
+=== sd06 parity wallet kill onlymanyowners | sd:kill@medium
+pragma solidity ^0.4.9;
+contract W { mapping(uint=>uint) m_ownerIndex; uint m_required; mapping(bytes32=>uint) pend; modifier onlymanyowners(bytes32 _op){ if(confirmAndCheck(_op)) _; } function confirmAndCheck(bytes32 op) internal returns(bool){ uint i=m_ownerIndex[uint(msg.sender)]; if(i==0) return; pend[op]+=1; return pend[op]>=m_required; } function kill(address to) onlymanyowners(sha3(msg.data)) external { suicide(to); } }
+
+=== tx01 tx.origin owner | txo:onlyOwner@high txo:withdraw@high
+pragma solidity ^0.8.0;
+contract T { address owner; modifier onlyOwner(){ require(tx.origin==owner); _; } function withdraw() external { if(owner!=tx.origin) revert(); payable(tx.origin).transfer(1); } function x() external onlyOwner {} }
+
+=== tx02 no contracts low | txo:onlyEOA@low
+pragma solidity ^0.8.0;
+contract T { modifier onlyEOA(){ require(msg.sender==tx.origin,"no contracts"); _; } function mint() external onlyEOA {} }
+
+=== tx03 benign uses |
+pragma solidity ^0.8.0;
+contract T { event L(address); mapping(address=>uint) lastBlock; address last; function f() external { emit L(tx.origin); last=tx.origin; lastBlock[tx.origin]=block.number; } function refund() external { payable(tx.origin).transfer(1); } }
+
+=== tx04 lookups and helper | txo:_check@high txo:f@high txo:g@high
+pragma solidity ^0.8.0;
+contract T { mapping(address=>bool) admin; address owner; function f() external { require(admin[tx.origin]); } function _check() internal view { address u=tx.origin; require(u==owner); } function g() external view returns(bool){ return admin[tx.origin]; } }
+
+=== tx05 passed to function | txo:f@high
+pragma solidity ^0.8.0;
+contract T { mapping(address=>bool) admin; function isAdmin(address a) public view returns(bool){ return admin[a]; } function f() external { require(isAdmin(tx.origin)); } }
+
+=== tx06 hasRole(tx.origin) | txo:f@high
+pragma solidity ^0.8.0;
+import "@openzeppelin/contracts/access/AccessControl.sol";
+contract T is AccessControl { function f() external { require(hasRole(DEFAULT_ADMIN_ROLE,tx.origin)); } }
+
+=== tx07 mev check block limit per origin |
+pragma solidity ^0.8.0;
+contract T { mapping(address=>uint) lastTx; function f() external { require(lastTx[msg.sender]<block.number); lastTx[msg.sender]=block.number; } }
+
+=== tx08 zero address check origin |
+pragma solidity ^0.8.0;
+contract T { function f() external view returns(uint){ if(tx.origin==address(0)){ return 1; } return 2; } }
+
+=== tx09 assembly origin() | txo:f@high
+pragma solidity ^0.8.0;
+contract T { address owner; function f() external view { address o=owner; assembly { if iszero(eq(origin(),o)) { revert(0,0) } } } }
+
+=== lp01 loops bad | ac:d@high loop:a@medium loop:b@medium loop:c@medium loop:d@medium loop:e@medium
+pragma solidity ^0.8.0;
+contract L { address[] holders; uint count; mapping(address=>uint[]) ids; mapping(address=>uint) bal; struct Q { uint head; uint tail; } Q q;
+ function a() external { for(uint i;i<holders.length;i++){ bal[holders[i]]++; } }
+ function b() external { uint n=holders.length; for(uint i=0;i!=n;++i){ bal[holders[i]]++; } }
+ function c() external { uint i; while(i<count){ i++; bal[address(uint160(i))]=1; } }
+ function d(address u) external { uint[] storage x=ids[u]; for(uint i=0;i<x.length;i++){ x[i]=0; } }
+ function e() external { while(q.head<q.tail){ q.head++; } } }
+
+=== lp02 loops good |
+pragma solidity ^0.8.0;
+contract L { address[] holders; uint constant MAX=20; uint immutable N; mapping(address=>uint) bal; constructor(uint n){N=n;}
+ function a(address[] calldata x) external { for(uint i;i<x.length;i++){ bal[x[i]]++; } }
+ function b() external { for(uint i=0;i<MAX;++i){ bal[address(uint160(i))]=1; } }
+ function c(uint start,uint end) external { require(end-start<=100); for(uint i=start;i<end;i++){ bal[holders[i]]++; } }
+ function d() external { for(uint i=0;i<N;i++){ bal[address(uint160(i))]=1; } }
+ function e(uint256 x) external pure returns(uint256 l){ while(x!=0){ x/=10; l++; } }
+ function f(bytes memory s) external pure { uint i; for(;;){ if(++i>s.length) break; } }
+ function g() external { uint n=holders.length<50?holders.length:50; for(uint i;i<n;i++){ bal[holders[i]]=1; } } }
+
+=== lp03 view loop low | loop:list@low
+pragma solidity ^0.8.0;
+contract L { address[] public all; function list() external view returns(uint s){ for(uint i;i<all.length;i++){ s+=uint160(all[i]); } } }
+
+=== lp04 paginated with cap via min |
+pragma solidity ^0.8.0;
+library Math { function min(uint a,uint b) internal pure returns(uint){ return a<b?a:b; } } contract L { address[] all; uint cursor; mapping(address=>uint) b; function step(uint n) external { uint end=Math.min(cursor+n,all.length); for(uint i=cursor;i<end;i++){ b[all[i]]++; } cursor=end; } function step2() external { uint end=cursor+50; if(end>all.length) end=all.length; for(uint i=cursor;i<end;i++){ b[all[i]]++; } cursor=end; } }
+
+=== lp05 for(;;) with break on storage | loop:f@medium
+pragma solidity ^0.8.0;
+contract L { uint[] q; uint s; function f() external { uint i=0; while(true){ if(i>=q.length) break; s+=q[i]; i++; } } }
+
+=== lp06 EnumerableSet values | loop:f@medium loop:g@medium
+pragma solidity ^0.8.0;
+library EnumerableSet { struct AddressSet { address[] v; } function length(AddressSet storage s) internal view returns(uint){ return s.v.length; } function at(AddressSet storage s,uint i) internal view returns(address){ return s.v[i]; } } contract L { using EnumerableSet for EnumerableSet.AddressSet; EnumerableSet.AddressSet users; mapping(address=>uint) b; function f() external { for(uint i;i<users.length();i++){ b[users.at(i)]=1; } } function g() external { uint n=users.length(); for(uint i;i<n;i++){ b[users.at(i)]=1; } } }
+
+=== lp07 reverse loop | loop:f@medium
+pragma solidity ^0.8.0;
+contract L { uint[] q; uint s; function f() external { for(uint i=q.length;i>0;i--){ s+=q[i-1]; q.pop(); } } }
+
+=== lp08 linked list | loop:f@medium
+pragma solidity ^0.8.0;
+contract L { mapping(address=>address) next; mapping(address=>uint) b; function f() external { address c=next[address(0)]; while(c!=address(0)){ b[c]=1; c=next[c]; } } }
+
+=== lp09 getter function bound | loop:f@medium
+pragma solidity ^0.8.0;
+contract L { address[] a; mapping(address=>uint) b; function total() public view returns(uint){ return a.length; } function f() external { for(uint i;i<total();i++){ b[a[i]]=1; } } }
+
+=== lp10 external totalSupply NFT enumeration | loop:f@medium
+pragma solidity ^0.8.0;
+interface E { function totalSupply() external view returns(uint); function ownerOf(uint) external view returns(address); } contract L { E nft; mapping(address=>uint) b; function f() external { for(uint i;i<nft.totalSupply();i++){ b[nft.ownerOf(i)]+=1; } } }
+
+=== lp11 fixed-size storage array |
+pragma solidity ^0.8.0;
+contract L { address[3] signers; mapping(address=>uint) b; function f() external { for(uint i;i<signers.length;i++){ b[signers[i]]=1; } } }
+
+=== lp12 string storage bytes length loops, memory struct |
+pragma solidity ^0.8.0;
+contract L { struct P { uint[] xs; } function f(P memory p) external pure returns(uint s){ for(uint i;i<p.xs.length;i++) s+=p.xs[i]; } function g() external pure returns(uint s){ uint[] memory m=new uint[](5); for(uint i;i<m.length;i++) s+=m[i]; } }
+
+=== rn01 time uses fine |
+pragma solidity ^0.8.0;
+contract R { uint start; uint end; mapping(address=>uint) lastClaim; bytes32 DS; function f() external { require(block.timestamp<end); lastClaim[msg.sender]=block.timestamp; } function hash(address a,uint n) public view returns(bytes32){ return keccak256(abi.encode(a,n,block.chainid,address(this))); } function day() public view returns(uint){ return block.timestamp/1 days; } function id(address t) external returns(bytes32){ return keccak256(abi.encodePacked(t,msg.sender,block.timestamp)); } function weekday() external view returns(uint){ return (block.timestamp/86400+4)%7; } function price() public view returns(uint){ return 1e18-(block.timestamp-start)*1e10; } }
+
+=== rn02 commit reveal fine |
+pragma solidity ^0.8.0;
+contract R { mapping(address=>bytes32) c; function commit(bytes32 h) external { c[msg.sender]=h; } function reveal(uint v,bytes32 s) external view returns(bool){ return keccak256(abi.encode(v,s))==c[msg.sender]; } }
+
+=== rn03 various bad | rnd:_rand@medium rnd:draw@medium rnd:flip@medium rnd:guess@medium rnd:mint@medium rnd:roll@medium ~ac:guess@medium
+pragma solidity ^0.8.0;
+contract R { uint nonce; address[] players; uint FACTOR=57896044618658097711785492504343953926634992332820282019728792003956564819968; uint lastHash;
+ function _rand(uint m) internal returns(uint){ nonce++; return uint(keccak256(abi.encodePacked(block.timestamp,msg.sender,nonce)))%m; }
+ function mint() external returns(uint dna){ dna=uint(keccak256(abi.encode(block.prevrandao,block.number,msg.sender))); }
+ function flip(bool g) public returns(bool){ uint256 bv=uint256(blockhash(block.number-1)); uint256 coin=bv/FACTOR; bool side=coin==1?true:false; return side==g; }
+ function guess(uint8 n) external payable { uint8 answer=uint8(uint256(keccak256(abi.encodePacked(blockhash(block.number-1),block.timestamp)))); if(n==answer){ payable(msg.sender).transfer(2 ether); } }
+ function draw() external { uint seed=block.timestamp+block.number; address w=players[seed%players.length]; payable(w).transfer(address(this).balance); }
+ function roll() external view returns(uint){ bytes32 h=blockhash(block.number-1); return uint(h)%6+1; } }
+
+=== rn04 salt / unique id uses of timestamp keccak |
+pragma solidity ^0.8.0;
+contract R { mapping(bytes32=>address) orders; uint n; function create() external returns(bytes32 orderId){ orderId=keccak256(abi.encodePacked(msg.sender,block.timestamp,n++)); orders[orderId]=msg.sender; } function deploy(bytes memory code) external returns(address a){ bytes32 salt=keccak256(abi.encodePacked(msg.sender,block.number)); assembly { a:=create2(0,add(code,32),mload(code),salt) } } }
+
+=== rn05 EIP712 checkpoint / RANDAO history |  | gap
+pragma solidity ^0.8.0;
+contract R { mapping(uint=>bytes32) roots; uint public epoch; function store() external { roots[block.number%256]=blockhash(block.number-1); } function upd() external { epoch=(block.timestamp-1600000000)%7 days; } function slot() external view returns(uint){ return block.timestamp%12; } }
+
+=== rn06 0.4 now random | ac:play@high rnd:pick@medium rnd:play@medium
+pragma solidity ^0.4.20;
+contract R { address[] p; function play() payable { if(now%2==0){ msg.sender.transfer(this.balance); } } function pick() { uint w=uint(sha3(block.blockhash(block.number-1)))%p.length; p[w].transfer(1); } }
+
+=== rn07 traits by helper | rnd:_gen | gap
+pragma solidity ^0.8.0;
+contract R { function _gen(uint id) internal view returns(uint){ return uint(keccak256(abi.encodePacked(_seed(id)))); } function _seed(uint id) internal view returns(bytes memory){ return abi.encode(block.timestamp,block.coinbase,id); } }
+
+=== rn08 storage seed | rnd:setSeed@medium
+pragma solidity ^0.8.0;
+contract R { uint256 private seed; address o; function setSeed() internal { seed=uint256(keccak256(abi.encodePacked(block.timestamp,block.coinbase))); } function cooldownWinner(uint endTime) external view returns(bool){ return block.timestamp>=endTime; } }
+
+=== rn09 bitshift/xor | rnd:lucky ~ac:lucky | gap
+pragma solidity ^0.8.0;
+contract R { function lucky() external payable { uint r=uint(uint160(msg.sender))^block.timestamp; if(r&7==0){ payable(msg.sender).transfer(1 ether);} } }
+
+=== rn10 timestamp modulo payout | rnd:roulette@medium
+pragma solidity ^0.8.0;
+contract R { uint pastBlockTime; function roulette() external payable { require(msg.value==10 ether); require(block.timestamp!=pastBlockTime); pastBlockTime=block.timestamp; if(block.timestamp%15==0){ payable(msg.sender).transfer(address(this).balance); } } }
+
+=== rn11 randomness word in names but not |
+pragma solidity ^0.8.0;
+contract R { uint public lotteryId; uint public raffleCloseBlock; mapping(uint=>uint) winnerAnnouncedAt; uint seedRoundDeadline; function open() external { lotteryId++; raffleCloseBlock=block.number+100; seedRoundDeadline=block.timestamp+7 days; winnerAnnouncedAt[lotteryId]=block.timestamp; } }
+
