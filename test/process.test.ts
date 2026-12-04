@@ -35,6 +35,32 @@ async function runProcess(args: string[], stdout: string, setup = ""): Promise<O
 	return { code, stderr }
 }
 
+/** Runs the real command with piped output. NO_COLOR and FORCE_COLOR come only from `env`. */
+async function runChild(args: string[], env: Record<string, string> = {}) {
+	const inherited = Object.fromEntries(
+		Object.entries(process.env).filter(([name]) => !["NO_COLOR", "FORCE_COLOR"].includes(name)),
+	)
+	const child = spawn(
+		process.execPath,
+		["--no-warnings", "--import", "tsx", "src/index.ts", ...args],
+		{
+			stdio: ["ignore", "pipe", "pipe"],
+			env: { ...inherited, ...env },
+		},
+	)
+	let stdout = ""
+	let stderr = ""
+
+	child.stdout.on("data", (chunk) => {
+		stdout += chunk
+	})
+	child.stderr.on("data", (chunk) => {
+		stderr += chunk
+	})
+	const code = await new Promise<number | null>((resolve) => child.on("close", resolve))
+	return { code, stdout, stderr }
+}
+
 async function runPlain(args: string[], isTerminal = false) {
 	let stdout = ""
 	let stderr = ""
@@ -136,6 +162,25 @@ describe("general flags", () => {
 		expect(manifest).not.toHaveProperty("types")
 	})
 
+	test("the real command prints the package.json version", async () => {
+		const manifest = JSON.parse(await fs.readFile("package.json", "utf8"))
+
+		for (const flag of ["--version", "-V"]) {
+			expect(await runChild([flag])).toEqual({
+				code: 0,
+				stdout: `${manifest.version}\n`,
+				stderr: "",
+			})
+		}
+	})
+
+	test("package.json builds before packing and names the Node.js versions", async () => {
+		const manifest = JSON.parse(await fs.readFile("package.json", "utf8"))
+		expect(manifest.scripts.prepack).toBe("tsup")
+		expect(manifest.engines).toEqual({ node: ">=22" })
+		expect(manifest.license).toBe("GPL-3.0-or-later")
+	})
+
 	test("an unexpected error gives exit code 2 and a message", async () => {
 		const run = async (error: unknown) => {
 			let stderr = ""
@@ -191,6 +236,16 @@ describe("colors", () => {
 		vi.stubEnv("NO_COLOR", "")
 		vi.stubEnv("FORCE_COLOR", "0")
 		expect(await hasColor(args, true)).toBe(false)
+	})
+
+	test("the real command reads NO_COLOR, FORCE_COLOR and --no-color", async () => {
+		const colored = async (args: string[], env: Record<string, string>) =>
+			(await runChild(args, env)).stdout.includes("\u001B[")
+
+		expect(await colored(["rules"], {})).toBe(false)
+		expect(await colored(["rules"], { NO_COLOR: "1" })).toBe(false)
+		expect(await colored(["rules"], { FORCE_COLOR: "1" })).toBe(true)
+		expect(await colored(["rules", "--no-color"], { FORCE_COLOR: "1" })).toBe(false)
 	})
 })
 

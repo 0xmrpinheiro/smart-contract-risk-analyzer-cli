@@ -16,6 +16,7 @@
 		"dev": "tsx src/index.ts",
 		"docs:examples": "node scripts/generate-examples.mjs",
 		"lint": "biome check .",
+		"prepack": "tsup",
 		"format": "biome format --write .",
 		"test": "vitest run",
 		"typecheck": "tsc --noEmit"
