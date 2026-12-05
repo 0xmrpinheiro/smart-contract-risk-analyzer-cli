@@ -4,17 +4,52 @@
 	"method": "A second labeller labelled the 27 held-out findings blind: from the rule, path, contract, function, line and severity, without the published labels or reasons.",
 	"findings": 27,
 	"agreed": 21,
-	"actionable": {
-		"published": 0,
-		"second": 0
+	"totals": {
+		"published": { "actionable": 0, "intentional": 20, "wrong": 7 },
+		"second": { "actionable": 0, "intentional": 20, "wrong": 7 }
 	},
 	"disagreements": [
-		{ "corpus": "uniswap-v3-core", "contract": "UniswapV3Pool", "function": "flash" },
-		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "modifyLiquidity" },
-		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "swap" },
-		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "donate" },
-		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "take" },
-		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "mint" }
-	],
-	"disagreementKind": "In each of them, one labeller said intentional and the other said wrong:"
+		{
+			"corpus": "uniswap-v3-core",
+			"contract": "UniswapV3Pool",
+			"function": "flash",
+			"published": "wrong",
+			"second": "intentional"
+		},
+		{
+			"corpus": "uniswap-v4-core",
+			"contract": "PoolManager",
+			"function": "take",
+			"published": "wrong",
+			"second": "intentional"
+		},
+		{
+			"corpus": "uniswap-v4-core",
+			"contract": "PoolManager",
+			"function": "mint",
+			"published": "wrong",
+			"second": "intentional"
+		},
+		{
+			"corpus": "uniswap-v4-core",
+			"contract": "PoolManager",
+			"function": "modifyLiquidity",
+			"published": "intentional",
+			"second": "wrong"
+		},
+		{
+			"corpus": "uniswap-v4-core",
+			"contract": "PoolManager",
+			"function": "swap",
+			"published": "intentional",
+			"second": "wrong"
+		},
+		{
+			"corpus": "uniswap-v4-core",
+			"contract": "PoolManager",
+			"function": "donate",
+			"published": "intentional",
+			"second": "wrong"
+		}
+	]
 }

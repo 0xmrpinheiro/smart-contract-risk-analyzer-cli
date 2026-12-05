@@ -388,11 +388,22 @@ function secondLabellingSection(second) {
 	if (!second) {
 		return "Not done yet."
 	}
+	const { published, second: other } = second.totals
 	return [
-		`${second.method} The two labellings agree on ${second.agreed} of ${second.findings} findings. Actionable: ${second.actionable.published} in the published labels, ${second.actionable.second} in the second labelling, so the publish criterion below gives the same result with either. They differ on ${second.disagreements.length} findings. ${second.disagreementKind}`,
+		`${second.method} The two labellings agree on ${second.agreed} of ${second.findings} findings.`,
 		"",
+		"| Labelling | Actionable | Intentional | Wrong |",
+		"| --- | --- | --- | --- |",
+		`| Published | ${published.actionable} | ${published.intentional} | ${published.wrong} |`,
+		`| Second | ${other.actionable} | ${other.intentional} | ${other.wrong} |`,
+		"",
+		`Neither labelling has an actionable finding, so the publish criterion below gives the same result with either. They differ on ${second.disagreements.length} findings:`,
+		"",
+		"| Corpus | Function | Published label | Second label |",
+		"| --- | --- | --- | --- |",
 		...second.disagreements.map(
-			(item) => `- ${item.corpus}: ${code(`${item.contract}.${item.function}`)}`,
+			(item) =>
+				`| ${item.corpus} | ${code(`${item.contract}.${item.function}`)} | ${item.published} | ${item.second} |`,
 		),
 		"",
 		"The published labels were not changed.",

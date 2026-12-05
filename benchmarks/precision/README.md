@@ -83,11 +83,13 @@ critical and high finding is labelled. For medium and low findings, each rule ge
 random sample of at most 40 per corpus; findings outside the sample have the label `unsampled`.
 
 A second labeller labelled the 27 held-out findings blind, without the published labels or
-reasons. The two agree on 21 of 27. Neither marked any finding actionable, so the publish
-criterion in the report gives the same result with either. In all six differences, one said
-intentional and the other said wrong: Uniswap v3-core `UniswapV3Pool.flash`, and Uniswap
-v4-core `PoolManager.modifyLiquidity`, `swap`, `donate`, `take` and `mint`. The published
-labels were not changed. `second-labelling.json` holds the result.
+reasons. The two agree on 21 of 27. Both have 0 actionable, 20 intentional and 7 wrong, so the
+publish criterion in the report gives the same result with either. They differ on six
+findings, three each way. The second labeller said intentional where the published label is
+wrong for Uniswap v3-core `UniswapV3Pool.flash` and Uniswap v4-core `PoolManager.take` and
+`mint`. It said wrong where the published label is intentional for Uniswap v4-core
+`PoolManager.modifyLiquidity`, `swap` and `donate`. The published labels were not changed.
+`second-labelling.json` holds the result.
 
 When a rule change adds or removes findings:
 
