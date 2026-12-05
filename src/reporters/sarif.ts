@@ -206,9 +206,10 @@ export function toUri(filePath: string): string {
 
 function toNotification(warning: AnalysisWarning) {
 	return {
-		level: isNotice(warning) ? "note" : warning.kind === "rule-error" ? "error" : "warning",
+		// Anything that is not a notice makes the analysis incomplete, so it is an error.
+		level: isNotice(warning) ? "note" : "error",
 		message: { text: describeWarning(warning) },
-		descriptor: { id: warning.kind },
+		properties: { kind: warning.kind },
 		...(warning.ruleId ? { associatedRule: { id: warning.ruleId } } : {}),
 	}
 }

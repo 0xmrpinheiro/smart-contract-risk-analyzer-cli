@@ -55,7 +55,7 @@ interface SarifLog {
 			toolExecutionNotifications: {
 				level: string
 				message: { text: string }
-				descriptor: { id: string }
+				properties: { kind: string }
 			}[]
 		}[]
 		results: SarifResult[]
@@ -184,6 +184,8 @@ describe("sarif report", () => {
 			expect(descriptor?.help.text).toContain(rule.remediation)
 			expect(descriptor?.help.markdown).toContain(rule.remediation)
 		}
+		expect(rules.get("missing-access-control")?.help.text).toContain("It does not flag:")
+		expect(rules.get("missing-access-control")?.help.markdown).toContain("**It does not flag:**")
 		expect(log.runs[0].results).toEqual([])
 	})
 
@@ -368,15 +370,41 @@ describe("sarif report", () => {
 						executionSuccessful: false,
 						toolExecutionNotifications: [
 							{
-								level: "warning",
+								level: "error",
 								message: { text: 'contracts/Broken.sol: Unable to resolve import "./Missing.sol"' },
-								descriptor: { id: "unresolved-import" },
+								properties: { kind: "unresolved-import" },
 							},
 						],
 					},
 				])
 				// The rest is still reported.
 				expect(run.results.map((item) => item.ruleId)).toContain("selfdestruct-usage")
+			},
+		)
+	})
+
+	test("a notice is a note and the run still counts as successful", async () => {
+		await withTempProject(
+			{
+				"contracts/T.sol": `pragma solidity ^0.8.20;
+contract T {
+// scra-disable-next-line no-such-rule
+function f() external {}
+}`,
+			},
+			async (root) => {
+				const { result } = await analyzeTarget(
+					{ targetPath: root, projectType: "plain", minSeverity: "low", failOn: "critical" },
+					builtInRules,
+				)
+				expect(result.complete).toBe(true)
+				const [invocation] = sarifOf(result).runs[0].invocations
+				expect(invocation.executionSuccessful).toBe(true)
+				expect(invocation.toolExecutionNotifications).toHaveLength(1)
+				expect(invocation.toolExecutionNotifications[0]).toMatchObject({
+					level: "note",
+					properties: { kind: "unknown-rule" },
+				})
 			},
 		)
 	})

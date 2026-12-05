@@ -9,8 +9,8 @@ been released yet: there is no git tag and no npm package. `package.json` says `
 
 - SARIF 2.1.0 output for GitHub code scanning: `--sarif <path>` writes a file and
   `--format sarif` writes to stdout. Each rule has its summary, suggested fix, a link to
-  its rule page and a `security-severity`. A finding that its rule rates differently from
-  the default gets the rule id `<rule-id>/<severity>`. Each finding points at one line,
+  its rule page and a `security-severity`. A finding whose severity differs from the
+  rule's default (from the rule or a config override) gets the rule id `<rule-id>/<severity>`. Each finding points at one line,
   such as the function signature or the loop header. An incomplete analysis sets
   `executionSuccessful` to `false` and lists the problems. Tests check the output against
   the official SARIF 2.1.0 schema. The README shows a workflow that uploads the file; an

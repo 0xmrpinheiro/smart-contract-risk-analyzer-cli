@@ -317,7 +317,7 @@ jobs:
       - name: Analyze
         run: node "$RUNNER_TEMP/scra/dist/index.js" analyze . --sarif scra.sarif
       - name: Upload to code scanning
-        if: success() || failure()
+        if: (success() || failure()) && hashFiles('scra.sarif') != ''
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: scra.sarif
@@ -325,7 +325,8 @@ jobs:
 ```
 
 The upload step also runs when `scra` returns exit code `1`, so that the findings that
-failed the run are uploaded too.
+failed the run are uploaded too. It is skipped when no SARIF file was written, for example
+when the build failed or `scra` stopped with exit code `2`, so the log shows the real error.
 
 Run `scra` from the repository root. The file paths in the SARIF file are relative to the
 folder that `scra` runs in, and code scanning reads them as relative to the repository
@@ -336,15 +337,18 @@ What the SARIF file holds:
 - One rule for each built-in rule, with its title, summary, suggested fix, a link to its
   rule page, and a `security-severity` of 9.5 (critical), 8.0 (high), 5.5 (medium) or 3.0
   (low). Rule confidence becomes `precision`.
-- When a rule rates a finding differently from its default, the finding gets the rule id
-  `<rule-id>/<severity>`, such as `delegatecall-usage/high`, with that severity.
+- When a finding's severity differs from its rule's default, because of the rule itself or a
+  severity override in `scra.config.json`, the finding gets the rule id
+  `<rule-id>/<severity>`, such as `delegatecall-usage/high`, with that severity. GitHub
+  tracks alerts by rule id, so changing an override closes the old alerts and opens new ones.
 - Each finding points at one line: the function signature for `missing-access-control`,
   the loop header for `unbounded-storage-loop`, and the call or expression for the other
   rules. When that code runs over several lines, the finding points at its first line.
 - Suppressed findings and findings below `--min-severity` are left out.
 - When the analysis is incomplete, for example because of a missing import,
   `executionSuccessful` is `false` and each problem is listed under
-  `toolExecutionNotifications`.
+  `toolExecutionNotifications` as an error. Notices, such as an unknown rule name in a
+  disable comment, are listed as notes and leave the run successful.
 
 The tests check the file against the official SARIF 2.1.0 schema. An upload to GitHub
 has not been tested yet.
