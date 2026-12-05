@@ -1,6 +1,5 @@
 // Writes docs/precision.md from the results in the work folder and the committed labels.
-import { LABELS, keyOf, run } from "./common.mjs"
-import { join } from "./labels.mjs"
+import { LABELS, run } from "./common.mjs"
 import { summarizeRecall } from "./recall.mjs"
 import { CATEGORIES, compare } from "./solhint.mjs"
 
@@ -73,8 +72,7 @@ function sumRules(list) {
 }
 
 function fmt(value, sampled) {
-	const rounded = Number.isInteger(value) ? String(value) : value.toFixed(1)
-	return sampled ? `about ${rounded}` : rounded
+	return sampled ? `about ${value}` : value
 }
 
 function headline(data) {
@@ -98,9 +96,9 @@ function headlineTable(title, data) {
 		`| Lines of code | ${h.lines} |`,
 		`| Findings | ${h.findings} |`,
 		`| Findings per 1,000 lines | ${per1k(h.findings, h.lines)} |`,
-		`| Actionable per 1,000 lines | ${fmt(Number(per1k(h.split.actionable, h.lines)), s)} |`,
-		`| Intentional per 1,000 lines | ${fmt(Number(per1k(h.split.intentional, h.lines)), s)} |`,
-		`| Wrong per 1,000 lines | ${fmt(Number(per1k(h.split.wrong, h.lines)), s)} |`,
+		`| Actionable per 1,000 lines | ${fmt(per1k(h.split.actionable, h.lines), s)} |`,
+		`| Intentional per 1,000 lines | ${fmt(per1k(h.split.intentional, h.lines), s)} |`,
+		`| Wrong per 1,000 lines | ${fmt(per1k(h.split.wrong, h.lines), s)} |`,
 		`| Files with no finding | ${h.clean} of ${h.files} (${pct(h.clean, h.files)}) |`,
 	].join("\n")
 }
@@ -110,16 +108,32 @@ function corpusTable(data) {
 		const tag = corpus.tag ? code(corpus.tag) : "none"
 		const excluded = corpus.exclude.map(code).join(", ") || "none"
 		const labelled = found.filter((row) => LABELS.includes(row.label)).length
-		return `| ${corpus.name} | ${tag} | ${code(corpus.sha.slice(0, 12))} | ${code(corpus.target)} minus ${excluded} | ${result.files} | ${result.codeLines} | ${found.length} | ${labelled} | ${result.files - result.filesWithFindings} | ${result.complete ? "yes" : "no"} |`
+		const problems = result.warnings.filter(
+			(warning) =>
+				warning.kind !== "nested-project" &&
+				!corpus.exclude.some((folder) => warning.file?.startsWith(`${folder}/`)),
+		).length
+		return `| ${corpus.name} | ${tag} | ${code(corpus.sha.slice(0, 12))} | ${code(corpus.target)} minus ${excluded} | ${result.files} | ${result.codeLines} | ${found.length} | ${labelled} | ${result.files - result.filesWithFindings} | ${problems} |`
 	})
 	return [
-		"| Corpus | Tag | Commit | Analyzed | Files | Lines of code | Findings | Labelled | Files with no finding | Complete |",
+		"| Corpus | Tag | Commit | Analyzed | Files | Lines of code | Findings | Labelled | Files with no finding | Read problems in analyzed files |",
 		"| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
 		...rows,
 	].join("\n")
 }
 
-function ruleTable(rules, severities) {
+function ruleTable(found, severities) {
+	const empty = (rule) => ({
+		rule,
+		findings: 0,
+		labelled: 0,
+		actionable: 0,
+		intentional: 0,
+		wrong: 0,
+	})
+	const rules = Object.keys(severities).map(
+		(rule) => found.find((entry) => entry.rule === rule) ?? empty(rule),
+	)
 	return [
 		"| Rule | Default severity | Findings | Labelled | Actionable | Intentional | Wrong | Actionable share |",
 		"| --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -279,6 +293,14 @@ function solhintSection(solhint, heldOut) {
 			const example = fixtures.get(row.scra) ?? []
 			return `| ${row.category} | ${code(row.scra)} | ${row.solhint.map(code).join(", ") || "none"} | ${row.scraFindings} | ${row.solhintFindings} | ${row.both} | ${row.onlyScra} (${split(row.onlyScraLabels)}) | ${row.onlySolhintFunctions} | ${example.length > 0 ? `yes (${example.map(code).join(", ")})` : "no"} |`
 		}),
+		"",
+		`Solhint obeys the projects' own ${code("solhint-disable")} comments: ${Object.entries(
+			solhint.disables ?? {},
+		)
+			.map(([id, count]) => `${id} has ${count}`)
+			.join(
+				", ",
+			)} in the analyzed files. scra has its own suppression comments and none of these projects use them.`,
 		"",
 		`For ${code("delegatecall")}, only ${code("avoid-low-level-calls")} warnings on a line with ${code("delegatecall")} or ${code("callcode")} count. Solhint's ${code("reentrancy")} rule only follows ${code("send")} and ${code("transfer")}, and ${code("avoid-suicide")} only the old name ${code("suicide")}.`,
 		"",
@@ -475,5 +497,3 @@ node benchmarks/precision/run.mjs report --work <same folder>
 See [benchmarks/precision/README.md](../benchmarks/precision/README.md).
 `
 }
-
-export { keyOf, join }

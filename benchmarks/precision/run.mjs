@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 // Precision benchmark for scra. See benchmarks/precision/README.md. Build first: pnpm build.
+import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
-import { writeFileSync } from "node:fs"
 import { analyzeCorpus } from "./lib/analyze.mjs"
-import { cloneCorpus, corpusDir, submoduleCommits } from "./lib/clone.mjs"
-
+import { cloneCorpus, submoduleCommits } from "./lib/clone.mjs"
 import {
 	BENCH_DIR,
 	CLI,
@@ -142,10 +141,18 @@ const commands = {
 				? selected()
 				: selected().filter((corpus) => corpus.set === "held-out")
 		const corporaRows = {}
+		const disables = {}
 		for (const corpus of list) {
 			const dir = cloneCorpus(work, corpus)
 			const { fileList } = loadResult(work, corpus)
 			corporaRows[corpus.id] = runSolhint(solhintDir, dir, fileList, work)
+			// Solhint obeys the project's own disable comments.
+			disables[corpus.id] = fileList
+				.map(
+					(file) =>
+						(readFileSync(path.join(dir, file), "utf8").match(/solhint-disable/gu) ?? []).length,
+				)
+				.reduce((sum, count) => sum + count, 0)
 			console.log(`${corpus.id}: ${corporaRows[corpus.id].length} Solhint warnings`)
 		}
 
@@ -163,7 +170,7 @@ const commands = {
 			)
 			return { scra: entry.scra, file, solhintRules: [...new Set(matching.map((row) => row.rule))] }
 		})
-		writeJson(resultFile(work, "solhint"), { version, corpora: corporaRows, fixtures })
+		writeJson(resultFile(work, "solhint"), { version, corpora: corporaRows, disables, fixtures })
 		for (const item of fixtures) {
 			console.log(`${item.scra} example: Solhint ${item.solhintRules.join(", ") || "says nothing"}`)
 		}
@@ -325,5 +332,3 @@ try {
 	console.error(error instanceof Error ? error.message : error)
 	process.exit(2)
 }
-
-export { corpusDir }

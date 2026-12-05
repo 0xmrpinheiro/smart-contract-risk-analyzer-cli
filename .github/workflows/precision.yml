@@ -1,0 +1,38 @@
+name: Precision benchmark
+
+# Clones the pinned public projects in benchmarks/precision/corpora.json, runs the built CLI on
+# them, and fails when a finding has no label or the number of findings labelled wrong rises.
+# A run takes a few minutes, so it also runs on pull requests.
+
+on:
+  pull_request:
+  schedule:
+    # Every Monday, after the CLI checks.
+    - cron: '41 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  precision:
+    name: precision benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install pnpm and dependencies
+        run: |
+          npm install --global pnpm@10.28.2
+          pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Clone the pinned projects and run scra on them
+        run: node benchmarks/precision/run.mjs analyze --work "$RUNNER_TEMP/scra-bench"
+      - name: Fail when a finding has no label or the wrong count rose
+        run: node benchmarks/precision/run.mjs check --work "$RUNNER_TEMP/scra-bench"
