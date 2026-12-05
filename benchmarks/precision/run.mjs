@@ -2,23 +2,36 @@
 // Precision benchmark for scra. See benchmarks/precision/README.md. Build first: pnpm build.
 import path from "node:path"
 
+import { writeFileSync } from "node:fs"
 import { analyzeCorpus } from "./lib/analyze.mjs"
 import { cloneCorpus, corpusDir, submoduleCommits } from "./lib/clone.mjs"
+
 import {
 	BENCH_DIR,
+	CLI,
 	LABELS,
+	REPO_ROOT,
+	SAMPLE_SIZE,
 	exists,
 	loadCorpora,
 	readJson,
+	run,
 	toolCommit,
+	toolVersion,
 	workDir,
 	writeJson,
 } from "./lib/common.mjs"
 import { join, loadLabels, syncLabels } from "./lib/labels.mjs"
+import { runMutants } from "./lib/mutation.mjs"
+import { measureRecall, summarizeRecall } from "./lib/recall.mjs"
+import { buildReport, defaultSeverities } from "./lib/report.mjs"
+import { CATEGORIES, runSolhint, solhintVersion } from "./lib/solhint.mjs"
 
 const [command = "help", ...args] = process.argv.slice(2)
 const corpora = loadCorpora()
 const BASELINE = path.join(BENCH_DIR, "baseline.json")
+const FREEZE = path.join(BENCH_DIR, "freeze.json")
+const today = () => new Date().toISOString().slice(0, 10)
 
 function option(name) {
 	const index = args.indexOf(name)
@@ -79,6 +92,127 @@ const commands = {
 				`${corpus.id}: ${result.findings.length} findings, ${result.files} files, ${result.codeLines} lines of code, ${result.seconds.toFixed(1)} s, complete=${result.complete}`,
 			)
 		}
+	},
+
+	/** Recall on SmartBugs Curated, per category. */
+	recall() {
+		const work = workDir(args)
+		const dir = cloneCorpus(work, corpora.recall)
+		const result = measureRecall(dir)
+		result.toolCommit = toolCommit()
+		writeJson(resultFile(work, "recall"), result)
+		for (const row of summarizeRecall(result)) {
+			console.log(
+				`${row.category}: ${row.detected}/${row.inScope} detected, ${row.outOfScope} outside the rules' scope`,
+			)
+		}
+		console.log(`${result.failures.length} samples not fully analyzed`)
+	},
+
+	/** Guard-removal mutation test on the tuning set. */
+	mutation() {
+		const work = workDir(args)
+		const all = []
+		for (const corpus of corpora.precision.filter((item) => item.set === "tuning")) {
+			const dir = cloneCorpus(work, corpus)
+			const { fileList } = loadResult(work, corpus)
+			const mutants = runMutants(work, dir, corpus, fileList)
+			all.push(...mutants.map((mutant) => ({ corpus: corpus.id, ...mutant })))
+			const flagged = mutants.filter((mutant) => mutant.flagged).length
+			console.log(
+				`${corpus.id}: ${flagged} of ${mutants.length} mutants reported by missing-access-control`,
+			)
+		}
+		writeJson(resultFile(work, "mutation"), { toolCommit: toolCommit(), mutants: all })
+	},
+
+	/**
+	 * Runs Solhint's security rules on the analyzed files of the chosen corpora (default: the
+	 * held-out set), and on the flagged rule examples of this repository.
+	 */
+	solhint() {
+		const work = workDir(args)
+		const solhintDir = option("--solhint-dir")
+		if (!solhintDir) {
+			throw new Error("Pass --solhint-dir: a folder with solhint installed (see README.md).")
+		}
+		const version = solhintVersion(solhintDir)
+		const list =
+			args.includes("--tuning") || option("--corpus")
+				? selected()
+				: selected().filter((corpus) => corpus.set === "held-out")
+		const corporaRows = {}
+		for (const corpus of list) {
+			const dir = cloneCorpus(work, corpus)
+			const { fileList } = loadResult(work, corpus)
+			corporaRows[corpus.id] = runSolhint(solhintDir, dir, fileList, work)
+			console.log(`${corpus.id}: ${corporaRows[corpus.id].length} Solhint warnings`)
+		}
+
+		// Does Solhint warn on the example that each scra rule flags?
+		const examples = path.join(REPO_ROOT, "test", "fixtures", "rule-examples")
+		const fixtures = CATEGORIES.map((entry) => {
+			const file = `test/fixtures/rule-examples/${entry.scra}/bad.sol`
+			const rows = exists(path.join(examples, entry.scra, "bad.sol"))
+				? runSolhint(solhintDir, REPO_ROOT, [file], work)
+				: []
+			const matching = rows.filter(
+				(row) =>
+					entry.solhint.includes(row.rule) &&
+					(!entry.solhintLine || entry.solhintLine.test(row.source)),
+			)
+			return { scra: entry.scra, file, solhintRules: [...new Set(matching.map((row) => row.rule))] }
+		})
+		writeJson(resultFile(work, "solhint"), { version, corpora: corporaRows, fixtures })
+		for (const item of fixtures) {
+			console.log(`${item.scra} example: Solhint ${item.solhintRules.join(", ") || "says nothing"}`)
+		}
+	},
+
+	/** Records the commit whose rules the held-out set is measured with. */
+	freeze() {
+		const status = run("git", ["status", "--porcelain", "src"], { cwd: REPO_ROOT }).stdout.trim()
+		if (status) {
+			throw new Error(`Commit the rule changes first:
+${status}`)
+		}
+		const known = exists(FREEZE) ? readJson(FREEZE) : {}
+		const next = args.includes("--labelled")
+			? { ...known, heldOutLabelledOn: today() }
+			: {
+					note: "The rules were frozen at this commit before the held-out set was run. Do not tune rules on held-out findings.",
+					toolCommit: toolCommit(),
+					frozenOn: today(),
+				}
+		writeJson(FREEZE, next)
+		console.log(JSON.stringify(next))
+	},
+
+	/** Writes docs/precision.md. */
+	report() {
+		const work = workDir(args)
+		const optional = (name) =>
+			exists(resultFile(work, name)) ? readJson(resultFile(work, name)) : undefined
+		const data = corpora.precision.map((corpus) => {
+			const result = loadResult(work, corpus)
+			const labels = loadLabels(corpus)
+			const { rows } = join(result.findings, labels, corpora.sampleSeed)
+			return { corpus, result, labels, rows }
+		})
+		const text = buildReport({
+			corpora: { ...corpora, sampleSize: SAMPLE_SIZE },
+			data,
+			recall: optional("recall"),
+			mutation: optional("mutation"),
+			solhint: optional("solhint"),
+			freeze: exists(FREEZE) ? readJson(FREEZE) : undefined,
+			tool: { version: toolVersion(), commit: toolCommit() },
+			severities: defaultSeverities(CLI),
+			date: option("--date") ?? today(),
+		})
+		const target = path.join(REPO_ROOT, "docs", "precision.md")
+		writeFileSync(target, text)
+		console.log(`Wrote ${target}`)
 	},
 
 	/** Adds new findings to the labels files and moves gone ones to `resolved`. Keeps every label. */
@@ -142,8 +276,8 @@ const commands = {
 	/** Writes the current `wrong` counts to baseline.json. */
 	baseline() {
 		const work = workDir(args)
-		const wrong = {}
-		for (const corpus of corpora.precision) {
+		const wrong = exists(BASELINE) ? readJson(BASELINE).wrong : {}
+		for (const corpus of selected()) {
 			const { findings } = loadResult(work, corpus)
 			wrong[corpus.id] = wrongCounts(join(findings, loadLabels(corpus), corpora.sampleSeed).rows)
 		}
@@ -162,13 +296,20 @@ Commands:
   sync       add new findings to the labels files
   check      fail when a finding has no label or the wrong count rose
   baseline   write the current wrong counts to baseline.json
+  recall     measure recall on SmartBugs Curated
+  mutation   remove owner and role checks on the tuning set and count what is reported
+  solhint    run Solhint's security rules (needs --solhint-dir)
+  freeze     record the commit whose rules the held-out set uses (--labelled: add the date)
+  report     write docs/precision.md
 
 Options:
   --work DIR        scratch folder outside the repository (default: <tmp>/scra-bench,
                     or SCRA_BENCH_DIR)
   --corpus a,b      only these corpora
   --tuning          only the tuning set
-  --held-out        only the held-out set`)
+  --held-out        only the held-out set
+  --solhint-dir DIR folder where solhint is installed (solhint command)
+  --date YYYY-MM-DD date to print in the report (report command)`)
 	},
 }
 

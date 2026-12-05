@@ -226,28 +226,6 @@
 			"reason": "The receiver must return the ERC-3156 magic value and approve repayment; _spendAllowance on the receiver then burns the loan plus fee."
 		},
 		{
-			"rule": "missing-access-control",
-			"path": "contracts/token/ERC721/ERC721.sol",
-			"contract": "ERC721",
-			"function": "approve",
-			"ordinal": 1,
-			"line": 93,
-			"severity": "medium",
-			"label": "wrong",
-			"reason": "_approve(to, tokenId, _msgSender()) reverts unless the caller owns the token or is an approved operator."
-		},
-		{
-			"rule": "missing-access-control",
-			"path": "contracts/token/ERC721/extensions/ERC721Wrapper.sol",
-			"contract": "ERC721Wrapper",
-			"function": "withdrawTo",
-			"ordinal": 1,
-			"line": 49,
-			"severity": "medium",
-			"label": "wrong",
-			"reason": "Each iteration first burns the wrapped token with _update(address(0), tokenId, _msgSender()), which reverts unless the caller owns it or is approved."
-		},
-		{
 			"rule": "delegatecall-usage",
 			"path": "contracts/utils/LowLevelCall.sol",
 			"contract": "LowLevelCall",
@@ -336,5 +314,30 @@
 			"reason": "Loops once per tree level; the depth is set in setup and is at most 255 levels."
 		}
 	],
-	"resolved": []
+	"resolved": [
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/token/ERC721/ERC721.sol",
+			"contract": "ERC721",
+			"function": "approve",
+			"ordinal": 1,
+			"line": 93,
+			"severity": "medium",
+			"label": "wrong",
+			"reason": "_approve(to, tokenId, _msgSender()) reverts unless the caller owns the token or is an approved operator.",
+			"resolvedBy": "rule change before the freeze: a caller-not-zero test no longer hides a caller check, and a check in a loop body covers that body"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/token/ERC721/extensions/ERC721Wrapper.sol",
+			"contract": "ERC721Wrapper",
+			"function": "withdrawTo",
+			"ordinal": 1,
+			"line": 49,
+			"severity": "medium",
+			"label": "wrong",
+			"reason": "Each iteration first burns the wrapped token with _update(address(0), tokenId, _msgSender()), which reverts unless the caller owns it or is approved.",
+			"resolvedBy": "rule change before the freeze: a caller-not-zero test no longer hides a caller check, and a check in a loop body covers that body"
+		}
+	]
 }

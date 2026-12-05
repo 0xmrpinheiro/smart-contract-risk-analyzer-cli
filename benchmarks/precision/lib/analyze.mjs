@@ -94,6 +94,7 @@ export function analyzeCorpus(dir, corpus) {
 		dependencyFiles: report.analyzedFiles.filter((file) => !entries.includes(toPosix(file))).length,
 		solidityFilesUnderTarget: listed.length,
 		files: files.length,
+		fileList: files,
 		codeLines: [...lines.values()].reduce((sum, value) => sum + value, 0),
 		filesWithFindings: new Set(findings.map((finding) => finding.path)).size,
 		findings,

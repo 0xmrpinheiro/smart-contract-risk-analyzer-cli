@@ -4,7 +4,15 @@ import path from "node:path"
 import { git, isDirectory, run } from "./common.mjs"
 
 // Git must not run hooks or helpers from a cloned repository, and must not follow local paths.
-const SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=never"]
+// Line endings stay as committed, so that every platform reads the same bytes.
+const SAFE = [
+	"-c",
+	"core.hooksPath=/dev/null",
+	"-c",
+	"protocol.file.allow=never",
+	"-c",
+	"core.autocrlf=false",
+]
 
 export function corpusDir(work, corpus) {
 	return path.join(work, "corpora", corpus.id)
@@ -25,6 +33,7 @@ export function cloneCorpus(work, corpus) {
 	}
 
 	git(["init", "--quiet", dir])
+	git(["config", "core.autocrlf", "false"], dir)
 	git([...SAFE, "remote", "add", "origin", corpus.url], dir)
 	git([...SAFE, "fetch", "--quiet", "--depth", "1", "origin", corpus.sha], dir)
 	git([...SAFE, "checkout", "--quiet", "--detach", "FETCH_HEAD"], dir)

@@ -1,0 +1,9 @@
+{
+	"note": "The check fails when a corpus has more findings labelled wrong for a rule than this.",
+	"wrong": {
+		"openzeppelin-contracts": {
+			"missing-access-control": 11
+		},
+		"solmate": {}
+	}
+}
