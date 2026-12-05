@@ -227,7 +227,7 @@ export class Scope {
 
 	/**
 	 * Whether a stored value is a struct, array or mapping. Before Solidity 0.5, `var x = s[k]`
-	 * made x point into storage for these, and copied other values.
+	 * made x point into storage for these, and copied other values, such as a contract address.
 	 */
 	private holdsReference(node: ASTNode): boolean {
 		const slot = this.slotOf(unwrapParens(node))
@@ -245,7 +245,7 @@ export class Scope {
 			}
 		}
 		if (type.type === "UserDefinedTypeName") {
-			return this.model?.firstOfEnum(type.namePath) === undefined
+			return this.model?.isStruct(type.namePath) ?? false
 		}
 		return type.type === "Mapping" || type.type === "ArrayTypeName"
 	}

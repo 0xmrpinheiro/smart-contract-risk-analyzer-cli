@@ -487,3 +487,33 @@ pragma solidity ^0.8.0;
 interface IERC721 { function transferFrom(address,address,uint256) external; }
 contract St { IERC721 nft; mapping(uint256=>address) public stakerOf;
  function unstake(uint256[] calldata ids) external { for(uint256 i;i<ids.length;i++){ uint256 id=ids[i]; if (id > 100) { require(stakerOf[id]==msg.sender); } delete stakerOf[id]; nft.transferFrom(address(this),msg.sender,id); } } }
+
+=== b063 loop: continue skips the caller check | ac:setMany@high
+pragma solidity ^0.8.0;
+contract A { address public owner; address admin; mapping(uint256=>uint256) cfg;
+ function setMany(uint256[] calldata ids, address newOwner) external { for (uint256 i; i < ids.length; i++) { if (ids[i] == 0) { owner = newOwner; continue; } require(msg.sender == admin); cfg[ids[i]] = 1; } } }
+
+=== b064 loop: return skips the caller check | ac:setMany@high
+pragma solidity ^0.8.0;
+contract A { address public owner; address admin; mapping(uint256=>uint256) cfg;
+ function setMany(uint256[] calldata ids, address newOwner) external { for (uint256 i; i < ids.length; i++) { if (ids[i] == 0) { owner = newOwner; return; } require(msg.sender == admin); cfg[ids[i]] = 1; } } }
+
+=== b065 loop: break skips the caller check | ac:setMany@high
+pragma solidity ^0.8.0;
+contract A { address public owner; address admin; mapping(uint256=>uint256) cfg;
+ function setMany(uint256[] calldata ids, address newOwner) external { for (uint256 i; i < ids.length; i++) { if (ids[i] == 0) { owner = newOwner; break; } require(msg.sender == admin); cfg[ids[i]] = 1; } } }
+
+=== b066 while loop: break skips the caller check | ac:f@high
+pragma solidity ^0.8.0;
+contract A { address public owner; address admin;
+ function f(address newOwner, uint256 n) external { uint256 i; while (i < n) { owner = newOwner; i++; if (i == n) { break; } require(msg.sender == admin); } } }
+
+=== b067 loop: a break in a nested loop does not skip the caller check |
+pragma solidity ^0.8.0;
+contract A { address public owner; address admin; mapping(uint256=>uint256) cfg;
+ function setMany(uint256[] calldata ids, address newOwner) external { for (uint256 i; i < ids.length; i++) { owner = newOwner; for (uint256 j; j < 3; j++) { if (ids[i] == j) { break; } cfg[j] = 1; } require(msg.sender == admin); } } }
+
+=== b068 loop: a break after the caller check | | gap
+pragma solidity ^0.8.0;
+contract A { address public owner; address admin;
+ function setMany(uint256[] calldata ids, address newOwner) external { for (uint256 i; i < ids.length; i++) { require(msg.sender == admin); owner = newOwner; if (ids[i] == 0) { break; } } } }
