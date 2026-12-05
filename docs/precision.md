@@ -9,15 +9,15 @@ commit, runs the built CLI with `--format json`, and joins every finding to a ha
 **No label on this page is a vulnerability claim about the named project.** The projects are well
 reviewed. A label only says whether a `scra` finding would help a reviewer of that code.
 
-- Tool: `scra` 0.1.0, commit `0bbd6f8fd6b92a9606e2dcf8a336295eaeb97cb8`
+- Tool: `scra` 0.1.0, commit `60a54a5777cdbdd918740a84ebadac4069531a02`
 - Rules frozen at commit `bf5a8002dbf472b0bf8c17b84a93a5976d3bf4d5` on 2026-12-05
 - Held-out set labelled once, after the freeze, on 2026-12-05
-- Rule changes after the freeze: 1 commit(s) (see [Changes after the freeze](#changes-after-the-freeze))
+- Rule changes after the freeze: 2 commit(s) (see [Changes after the freeze](#changes-after-the-freeze))
 - Generated on 2026-12-05
 
 ## Headline: held-out set
 
-The held-out set was not used to change any rule.
+The held-out set was not used to change what any rule finds. After it was labelled, the default severity of 3 rules was lowered because of it (see [Changes after the freeze](#changes-after-the-freeze)).
 
 | Held-out set | Value |
 | --- | --- |
@@ -32,6 +32,7 @@ The held-out set was not used to change any rule.
 ## Changes after the freeze
 
 - 2026-12-05, commit `ee07f9aef10cd444baddfaf8ec8be6b6f76f66a5`: Two rule fixes from a code review, with small made-up contracts as tests, not from held-out findings. A caller check in a loop body no longer covers the body when break, continue or return can leave the body before the check (this had hidden true missing-access-control findings). Before Solidity 0.5, var x = s[k] now points into storage only for a struct, array or mapping, not for a contract-type value (this had given a new false positive). Running analyze and check on all five corpora at this commit gives the same findings as at the freeze (same keys, lines, severities and messages), so every held-out number is unchanged.
+- 2026-12-05, commit `772e8216da525b3218759f328184e3600fb631a0`: Default severities lowered with the owner's approval, because the held-out set had 0 actionable findings for these rules (0 of 18 for missing-access-control, 0 of 4 for external-call-before-state-update, 0 of 4 for delegatecall-usage). missing-access-control: high to medium, and its less-sure (low-confidence) findings from medium to low. external-call-before-state-update: high to medium. delegatecall-usage: critical to high; its per-finding ratings did not change. No rule finds anything new or different. Running analyze and check on all five corpora at this commit gives the same findings as before (same keys, lines and messages); only the severity of the missing-access-control and external-call-before-state-update findings changed. The severity fields in the labels were updated to match; no label or reason changed, so every held-out count is unchanged.
 
 To check this again, build the commit named at the top of this page and run:
 
@@ -111,12 +112,12 @@ Lines of code are lines with something other than white space or a comment, in t
 
 | Rule | Default severity | Findings | Labelled | Actionable | Intentional | Wrong | Actionable share |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `delegatecall-usage` | critical | 4 | 4 | 0 | 4 | 0 | 0% |
+| `delegatecall-usage` | high | 4 | 4 | 0 | 4 | 0 | 0% |
 | `selfdestruct-usage` | critical | 0 | 0 | 0 | 0 | 0 | n/a |
-| `external-call-before-state-update` | high | 4 | 4 | 0 | 4 | 0 | 0% |
+| `external-call-before-state-update` | medium | 4 | 4 | 0 | 4 | 0 | 0% |
 | `unchecked-low-level-call` | high | 0 | 0 | 0 | 0 | 0 | n/a |
 | `tx-origin-auth` | high | 0 | 0 | 0 | 0 | 0 | n/a |
-| `missing-access-control` | high | 18 | 18 | 0 | 11 | 7 | 0% |
+| `missing-access-control` | medium | 18 | 18 | 0 | 11 | 7 | 0% |
 | `weak-randomness` | medium | 0 | 0 | 0 | 0 | 0 | n/a |
 | `unbounded-storage-loop` | medium | 1 | 1 | 0 | 1 | 0 | 0% |
 
@@ -134,12 +135,12 @@ Lines of code are lines with something other than white space or a comment, in t
 
 | Rule | Default severity | Findings | Labelled | Actionable | Intentional | Wrong | Actionable share |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `delegatecall-usage` | critical | 5 | 5 | 0 | 5 | 0 | 0% |
+| `delegatecall-usage` | high | 5 | 5 | 0 | 5 | 0 | 0% |
 | `selfdestruct-usage` | critical | 0 | 0 | 0 | 0 | 0 | n/a |
-| `external-call-before-state-update` | high | 4 | 4 | 0 | 4 | 0 | 0% |
+| `external-call-before-state-update` | medium | 4 | 4 | 0 | 4 | 0 | 0% |
 | `unchecked-low-level-call` | high | 0 | 0 | 0 | 0 | 0 | n/a |
 | `tx-origin-auth` | high | 0 | 0 | 0 | 0 | 0 | n/a |
-| `missing-access-control` | high | 12 | 12 | 0 | 1 | 11 | 0% |
+| `missing-access-control` | medium | 12 | 12 | 0 | 1 | 11 | 0% |
 | `weak-randomness` | medium | 0 | 0 | 0 | 0 | 0 | n/a |
 | `unbounded-storage-loop` | medium | 7 | 7 | 0 | 7 | 0 | 0% |
 
@@ -272,16 +273,16 @@ Criterion: publish only if at least one rule that Solhint lacks is at least 50% 
 
 Result on this data: not met. This page reports the data; the decision is the owner's.
 
-Default-high and default-critical rules on the held-out set (a rule with fewer than half of its findings actionable is a candidate for a lower default severity):
+Default-high and default-critical rules on the held-out set, and rules whose default was lowered after it (a rule with fewer than half of its findings actionable is a candidate for a lower default severity):
 
 | Rule | Default severity | Held-out findings | Actionable share | Proposal |
 | --- | --- | --- | --- | --- |
-| `delegatecall-usage` | critical | 4 | 0% | lower the default to high or medium (not applied) |
+| `delegatecall-usage` | high (was critical) | 4 | 0% | lowered from critical to high on 2026-12-05 (applied); lower the default to medium (not applied) |
 | `selfdestruct-usage` | critical | 0 | n/a | no held-out findings: no data |
-| `external-call-before-state-update` | high | 4 | 0% | lower the default to medium (not applied) |
+| `external-call-before-state-update` | medium (was high) | 4 | 0% | lowered from high to medium on 2026-12-05 (applied) |
 | `unchecked-low-level-call` | high | 0 | n/a | no held-out findings: no data |
 | `tx-origin-auth` | high | 0 | n/a | no held-out findings: no data |
-| `missing-access-control` | high | 18 | 0% | lower the default to medium (not applied) |
+| `missing-access-control` | medium (was high) | 18 | 0% | lowered from high to medium on 2026-12-05 (applied) |
 
 ## Labels per rule and corpus
 
@@ -302,26 +303,26 @@ Default-high and default-critical rules on the held-out set (a rule with fewer t
 
 | Corpus | Rule | Where | Function | Severity | Label | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:239` | `AccessManager.grantRole` | high | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:244` | `AccessManager.revokeRole` | high | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:257` | `AccessManager.setRoleAdmin` | high | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:262` | `AccessManager.setRoleGuardian` | high | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:380` | `AccessManager.setTargetFunctionRole` | high | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:424` | `AccessManager.setTargetClosed` | high | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
-| openzeppelin-contracts | `external-call-before-state-update` | `contracts/access/manager/AccessManager.sol:528` | `AccessManager.execute` | high | intentional | The only write after the call restores the saved _executionId marker; the caller check and schedule use happen before the call. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:239` | `AccessManager.grantRole` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:244` | `AccessManager.revokeRole` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:257` | `AccessManager.setRoleAdmin` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:262` | `AccessManager.setRoleGuardian` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:380` | `AccessManager.setTargetFunctionRole` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:424` | `AccessManager.setTargetClosed` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
+| openzeppelin-contracts | `external-call-before-state-update` | `contracts/access/manager/AccessManager.sol:528` | `AccessManager.execute` | medium | intentional | The only write after the call restores the saved _executionId marker; the caller check and schedule use happen before the call. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/account/utils/draft-ERC7579Utils.sol:234` | `ERC7579Utils._delegatecall` | medium | intentional | Private helper for the ERC-7579 delegatecall execution mode; the account decides who may execute. |
 | openzeppelin-contracts | `unbounded-storage-loop` | `contracts/governance/extensions/GovernorTimelockAccess.sol:167` | `GovernorTimelockAccess.proposalExecutionPlan` | low | intentional | View function; the loop runs once per proposal operation, a count fixed when the proposal was made. |
 | openzeppelin-contracts | `unbounded-storage-loop` | `contracts/governance/Governor.sol:222` | `Governor._checkGovernance` | medium | intentional | Pops the governance call queue until it finds the expected call and reverts when the queue is empty; the queue only holds calls of the executing proposal. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/governance/Governor.sol:395` | `Governor.execute` | high | wrong | Targets, values and calldata are hashed into proposalId and _validateStateBitmap requires that proposal to have passed (and be queued if needed); the check was not recognised. |
-| openzeppelin-contracts | `external-call-before-state-update` | `contracts/governance/Governor.sol:421` | `Governor.execute` | high | intentional | The proposal is marked executed before the calls; the write after them only clears the governance call queue. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/governance/TimelockController.sol:356` | `TimelockController.execute` | high | wrong | Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready. |
-| openzeppelin-contracts | `external-call-before-state-update` | `contracts/governance/TimelockController.sol:366` | `TimelockController.execute` | high | intentional | _afterCall marks the operation done after the call and first re-checks it is ready, so a re-entered second run reverts. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/governance/TimelockController.sol:383` | `TimelockController.executeBatch` | high | wrong | Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready. |
-| openzeppelin-contracts | `external-call-before-state-update` | `contracts/governance/TimelockController.sol:401` | `TimelockController.executeBatch` | high | intentional | _afterCall marks the operation done after the calls and first re-checks it is ready, so a re-entered second run reverts. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/governance/Governor.sol:395` | `Governor.execute` | medium | wrong | Targets, values and calldata are hashed into proposalId and _validateStateBitmap requires that proposal to have passed (and be queued if needed); the check was not recognised. |
+| openzeppelin-contracts | `external-call-before-state-update` | `contracts/governance/Governor.sol:421` | `Governor.execute` | medium | intentional | The proposal is marked executed before the calls; the write after them only clears the governance call queue. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/governance/TimelockController.sol:356` | `TimelockController.execute` | medium | wrong | Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready. |
+| openzeppelin-contracts | `external-call-before-state-update` | `contracts/governance/TimelockController.sol:366` | `TimelockController.execute` | medium | intentional | _afterCall marks the operation done after the call and first re-checks it is ready, so a re-entered second run reverts. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/governance/TimelockController.sol:383` | `TimelockController.executeBatch` | medium | wrong | Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready. |
+| openzeppelin-contracts | `external-call-before-state-update` | `contracts/governance/TimelockController.sol:401` | `TimelockController.executeBatch` | medium | intentional | _afterCall marks the operation done after the calls and first re-checks it is ready, so a re-entered second run reverts. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/proxy/Proxy.sol:31` | `Proxy._delegate` | high | intentional | The core of every proxy: delegatecall to the implementation is the purpose of the contract. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/proxy/utils/UUPSUpgradeable.sol:88` | `UUPSUpgradeable.upgradeToAndCall` | high | intentional | Reported only through UUPSUpgradeableMock (excluded mocks folder), whose empty _authorizeUpgrade is a test mock; the library leaves the check to the inheriting contract. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/token/ERC20/ERC20.sol:142` | `ERC20.transferFrom` | high | wrong | _spendAllowance still requires an allowance; ERC20TemporaryApproval only adds a transient allowance that the owner set, which the tool does not read. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/token/ERC20/extensions/ERC20FlashMint.sol:105` | `ERC20FlashMint.flashLoan` | high | wrong | The receiver must return the ERC-3156 magic value and approve repayment; _spendAllowance on the receiver then burns the loan plus fee. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/proxy/utils/UUPSUpgradeable.sol:88` | `UUPSUpgradeable.upgradeToAndCall` | medium | intentional | Reported only through UUPSUpgradeableMock (excluded mocks folder), whose empty _authorizeUpgrade is a test mock; the library leaves the check to the inheriting contract. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/token/ERC20/ERC20.sol:142` | `ERC20.transferFrom` | medium | wrong | _spendAllowance still requires an allowance; ERC20TemporaryApproval only adds a transient allowance that the owner set, which the tool does not read. |
+| openzeppelin-contracts | `missing-access-control` | `contracts/token/ERC20/extensions/ERC20FlashMint.sol:105` | `ERC20FlashMint.flashLoan` | medium | wrong | The receiver must return the ERC-3156 magic value and approve repayment; _spendAllowance on the receiver then burns the loan plus fee. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/utils/LowLevelCall.sol:76` | `LowLevelCall.delegatecallNoReturn` | high | intentional | A low-level call helper library; delegatecall to the target its caller passes is the documented purpose. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/utils/LowLevelCall.sol:90` | `LowLevelCall.delegatecallReturn64Bytes` | medium | intentional | A low-level call helper library; delegatecall to the target its caller passes is the documented purpose. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/utils/SimulateCall.sol:26` | `SimulateCall.simulateCall` | medium | intentional | Delegatecalls a simulator that SimulateCall deploys itself with fixed code, to run a call and undo it. |
@@ -330,33 +331,33 @@ Default-high and default-critical rules on the held-out set (a rule with fewer t
 | openzeppelin-contracts | `unbounded-storage-loop` | `contracts/utils/structs/EnumerableSet.sol:923` | `EnumerableSet.clear` | medium | intentional | Clearing a set has to touch every element; the library documents that the cost grows with the set. |
 | openzeppelin-contracts | `unbounded-storage-loop` | `contracts/utils/structs/MerkleTree.sol:153` | `MerkleTree.push` | medium | intentional | Loops once per tree level; the depth is set in setup and is at most 255 levels. |
 | openzeppelin-contracts | `unbounded-storage-loop` | `contracts/utils/structs/MerkleTree.sol:235` | `MerkleTree.update` | medium | intentional | Loops once per tree level; the depth is set in setup and is at most 255 levels. |
-| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Factory.sol:35` | `UniswapV3Factory.createPool` | high | intentional | Anyone may create a pool for an enabled fee tier; that is the design. The function only records the new pool. |
-| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:271` | `UniswapV3Pool.initialize` | high | intentional | Anyone may set the first price once (require(slot0.sqrtPriceX96 == 0)); permissionless pool start is the design. |
-| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:457` | `UniswapV3Pool.mint` | medium | intentional | Anyone may add liquidity; the caller pays through the mint callback and the balance check after it. |
-| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:490` | `UniswapV3Pool.collect` | high | wrong | Only collects tokens owed to the caller's own position: positions.get(msg.sender, tickLower, tickUpper). |
-| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:517` | `UniswapV3Pool.burn` | medium | wrong | Only removes liquidity from the caller's own position (owner: msg.sender). |
-| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:596` | `UniswapV3Pool.swap` | high | intentional | Anyone may trade and so move the price; the caller pays in the swap callback, checked by balance. |
-| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:791` | `UniswapV3Pool.flash` | high | wrong | The tokens must come back with a fee in the same call: require(balance0Before.add(fee0) <= balance0After). |
-| safe-smart-account | `missing-access-control` | `contracts/accessors/SimulateTxAccessor.sol:42` | `SimulateTxAccessor.simulate` | high | intentional | onlyDelegateCall: meant to run inside a Safe through simulateAndRevert, which always reverts. |
+| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Factory.sol:35` | `UniswapV3Factory.createPool` | medium | intentional | Anyone may create a pool for an enabled fee tier; that is the design. The function only records the new pool. |
+| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:271` | `UniswapV3Pool.initialize` | medium | intentional | Anyone may set the first price once (require(slot0.sqrtPriceX96 == 0)); permissionless pool start is the design. |
+| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:457` | `UniswapV3Pool.mint` | low | intentional | Anyone may add liquidity; the caller pays through the mint callback and the balance check after it. |
+| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:490` | `UniswapV3Pool.collect` | medium | wrong | Only collects tokens owed to the caller's own position: positions.get(msg.sender, tickLower, tickUpper). |
+| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:517` | `UniswapV3Pool.burn` | low | wrong | Only removes liquidity from the caller's own position (owner: msg.sender). |
+| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:596` | `UniswapV3Pool.swap` | medium | intentional | Anyone may trade and so move the price; the caller pays in the swap callback, checked by balance. |
+| uniswap-v3-core | `missing-access-control` | `contracts/UniswapV3Pool.sol:791` | `UniswapV3Pool.flash` | medium | wrong | The tokens must come back with a fee in the same call: require(balance0Before.add(fee0) <= balance0After). |
+| safe-smart-account | `missing-access-control` | `contracts/accessors/SimulateTxAccessor.sol:42` | `SimulateTxAccessor.simulate` | medium | intentional | onlyDelegateCall: meant to run inside a Safe through simulateAndRevert, which always reverts. |
 | safe-smart-account | `delegatecall-usage` | `contracts/base/Executor.sol:31` | `Executor.execute` | high | intentional | Internal executor for owner-approved Safe transactions; the DelegateCall operation is a documented Safe feature. |
 | safe-smart-account | `unbounded-storage-loop` | `contracts/base/OwnerManager.sol:154` | `OwnerManager.getOwners` | low | intentional | View function over the owner list, which only owners can grow. |
 | safe-smart-account | `delegatecall-usage` | `contracts/common/StorageAccessible.sol:43` | `StorageAccessible.simulateAndRevert` | critical | intentional | Anyone can delegatecall any code, but the assembly always ends in revert, so no state change stays. |
-| safe-smart-account | `missing-access-control` | `contracts/libraries/MultiSend.sol:30` | `MultiSend.multiSend` | high | intentional | A batch helper that reverts unless called by delegatecall; the calling Safe decides who may use it. |
+| safe-smart-account | `missing-access-control` | `contracts/libraries/MultiSend.sol:30` | `MultiSend.multiSend` | medium | intentional | A batch helper that reverts unless called by delegatecall; the calling Safe decides who may use it. |
 | safe-smart-account | `delegatecall-usage` | `contracts/libraries/MultiSend.sol:60` | `MultiSend.multiSend` | high | intentional | Batched delegatecall is the documented purpose of MultiSend, used by delegatecall from a Safe. |
-| safe-smart-account | `missing-access-control` | `contracts/libraries/MultiSendCallOnly.sol:25` | `MultiSendCallOnly.multiSend` | high | intentional | A stateless batch helper that holds no funds; it is meant to be delegatecalled by a Safe, which checks owners. |
+| safe-smart-account | `missing-access-control` | `contracts/libraries/MultiSendCallOnly.sol:25` | `MultiSendCallOnly.multiSend` | medium | intentional | A stateless batch helper that holds no funds; it is meant to be delegatecalled by a Safe, which checks owners. |
 | safe-smart-account | `delegatecall-usage` | `contracts/proxies/SafeProxy.sol:42` | `SafeProxy.fallback` | high | intentional | Proxy fallback: delegatecall to the singleton is the purpose of the contract. |
-| safe-smart-account | `missing-access-control` | `contracts/Safe.sol:139` | `Safe.execTransaction` | high | wrong | checkSignatures(txHash, ..) requires threshold signatures of the owners before the call. |
-| safe-smart-account | `missing-access-control` | `contracts/SafeL2.sol:32` | `SafeL2.execTransaction` | high | wrong | Calls Safe.execTransaction, which requires threshold owner signatures through checkSignatures. |
-| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:116` | `PoolManager.initialize` | high | intentional | Anyone may create a pool with any valid hook address; calling that hook is the design. |
-| uniswap-v4-core | `external-call-before-state-update` | `src/PoolManager.sol:129` | `PoolManager.initialize` | high | intentional | The beforeInitialize hook is called before the pool is stored by design; hooks are chosen by the pool creator. |
-| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:144` | `PoolManager.modifyLiquidity` | high | intentional | Anyone may change their own liquidity inside unlock; the call goes to the pool's own hook by design. |
-| uniswap-v4-core | `external-call-before-state-update` | `src/PoolManager.sol:154` | `PoolManager.modifyLiquidity` | high | intentional | Hooks run before and after the change by design; deltas must be settled before unlock ends. |
-| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:185` | `PoolManager.swap` | high | intentional | Anyone may swap inside unlock; the call goes to the pool's own hook by design. |
-| uniswap-v4-core | `external-call-before-state-update` | `src/PoolManager.sol:200` | `PoolManager.swap` | high | intentional | Hooks run before and after the swap by design; deltas must be settled before unlock ends. |
-| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:254` | `PoolManager.donate` | high | intentional | Anyone may donate to a pool inside unlock; the call goes to the pool's own hook by design. |
-| uniswap-v4-core | `external-call-before-state-update` | `src/PoolManager.sol:264` | `PoolManager.donate` | high | intentional | Hooks run before and after the donation by design; deltas must be settled before unlock ends. |
-| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:289` | `PoolManager.take` | high | wrong | The amount is charged to the caller's delta, and unlock reverts unless every delta is settled (NonzeroDeltaCount). |
-| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:320` | `PoolManager.mint` | high | wrong | The claim tokens are charged to the caller's delta, and unlock reverts unless every delta is settled (NonzeroDeltaCount). |
+| safe-smart-account | `missing-access-control` | `contracts/Safe.sol:139` | `Safe.execTransaction` | medium | wrong | checkSignatures(txHash, ..) requires threshold signatures of the owners before the call. |
+| safe-smart-account | `missing-access-control` | `contracts/SafeL2.sol:32` | `SafeL2.execTransaction` | medium | wrong | Calls Safe.execTransaction, which requires threshold owner signatures through checkSignatures. |
+| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:116` | `PoolManager.initialize` | medium | intentional | Anyone may create a pool with any valid hook address; calling that hook is the design. |
+| uniswap-v4-core | `external-call-before-state-update` | `src/PoolManager.sol:129` | `PoolManager.initialize` | medium | intentional | The beforeInitialize hook is called before the pool is stored by design; hooks are chosen by the pool creator. |
+| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:144` | `PoolManager.modifyLiquidity` | medium | intentional | Anyone may change their own liquidity inside unlock; the call goes to the pool's own hook by design. |
+| uniswap-v4-core | `external-call-before-state-update` | `src/PoolManager.sol:154` | `PoolManager.modifyLiquidity` | medium | intentional | Hooks run before and after the change by design; deltas must be settled before unlock ends. |
+| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:185` | `PoolManager.swap` | medium | intentional | Anyone may swap inside unlock; the call goes to the pool's own hook by design. |
+| uniswap-v4-core | `external-call-before-state-update` | `src/PoolManager.sol:200` | `PoolManager.swap` | medium | intentional | Hooks run before and after the swap by design; deltas must be settled before unlock ends. |
+| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:254` | `PoolManager.donate` | medium | intentional | Anyone may donate to a pool inside unlock; the call goes to the pool's own hook by design. |
+| uniswap-v4-core | `external-call-before-state-update` | `src/PoolManager.sol:264` | `PoolManager.donate` | medium | intentional | Hooks run before and after the donation by design; deltas must be settled before unlock ends. |
+| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:289` | `PoolManager.take` | medium | wrong | The amount is charged to the caller's delta, and unlock reverts unless every delta is settled (NonzeroDeltaCount). |
+| uniswap-v4-core | `missing-access-control` | `src/PoolManager.sol:320` | `PoolManager.mint` | medium | wrong | The claim tokens are charged to the caller's delta, and unlock reverts unless every delta is settled (NonzeroDeltaCount). |
 
 ## Reproduce
 

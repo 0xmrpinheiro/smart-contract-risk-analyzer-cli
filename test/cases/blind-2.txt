@@ -1,4 +1,4 @@
-=== B01 | ac:setFeeRecipient@high
+=== B01 | ac:setFeeRecipient@medium
 pragma solidity ^0.8.20;
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
@@ -25,7 +25,7 @@ contract RewardToken is ERC20("Reward", "RWD", 18) {
     function burn(uint256 amount) external { _burn(msg.sender, amount); }
 }
 
-=== B03 | ac:initialize@high
+=== B03 | ac:initialize@medium
 pragma solidity ^0.8.20;
 contract TreasuryV1 {
     address public governor;
@@ -41,7 +41,7 @@ contract TreasuryV1 {
     receive() external payable {}
 }
 
-=== B04 | ac:sweep@high
+=== B04 | ac:sweep@medium
 pragma solidity ^0.8.20;
 interface IERC20 { function transfer(address, uint256) external returns (bool); function balanceOf(address) external view returns (uint256); }
 contract Router {
@@ -53,7 +53,7 @@ contract Router {
     }
 }
 
-=== B05 | ac:pull@high
+=== B05 | ac:pull@medium
 pragma solidity ^0.8.20;
 interface IERC20 { function transferFrom(address, address, uint256) external returns (bool); }
 contract DepositGateway {
@@ -64,7 +64,7 @@ contract DepositGateway {
     }
 }
 
-=== B06 | ac:withdrawFor@high
+=== B06 | ac:withdrawFor@medium
 pragma solidity ^0.8.20;
 interface IERC20 { function transfer(address, uint256) external returns (bool); function transferFrom(address, address, uint256) external returns (bool); }
 contract StakingPool {
@@ -83,7 +83,7 @@ contract StakingPool {
     }
 }
 
-=== B07 | ac:setPriceFeed@high
+=== B07 | ac:setPriceFeed@medium
 pragma solidity ^0.8.19;
 interface IFeed { function latestAnswer() external view returns (int256); }
 abstract contract Governed {
@@ -100,7 +100,7 @@ contract LendingMarket is Governed {
     function value(address a, uint256 q) external view returns (uint256) { return uint256(feeds[a].latestAnswer()) * q * ltv[a] / 1e4; }
 }
 
-=== B08 | ac:execute@high
+=== B08 | ac:execute@medium
 pragma solidity ^0.8.20;
 contract SimpleWallet {
     address public immutable signer;
@@ -116,7 +116,7 @@ contract SimpleWallet {
     receive() external payable {}
 }
 
-=== B09 | ac:setOwner@high
+=== B09 | ac:setOwner@medium
 pragma solidity ^0.8.20;
 contract Pausable2 {
     address public owner;
@@ -127,7 +127,7 @@ contract Pausable2 {
     function stop() external { require(msg.sender == owner); stopped = true; }
 }
 
-=== B10 | ac:kill_changeAdmin@high
+=== B10 | ac:kill_changeAdmin@medium
 pragma solidity ^0.5.16;
 contract OldAdmin {
     address admin;
@@ -140,7 +140,7 @@ contract OldAdmin {
     function addOperator(address o) public { require(msg.sender == admin); operators[o] = true; }
 }
 
-=== B11 | ac:setOperator@high
+=== B11 | ac:setOperator@medium
 pragma solidity ^0.8.20;
 library AccessStore {
     struct L { mapping(address => bool) ok; }
@@ -152,7 +152,7 @@ contract OperatorFacet {
     function isOperator(address who) external view returns (bool) { return AccessStore.l().ok[who]; }
 }
 
-=== B12 | ac:setMerkleRoot@high
+=== B12 | ac:setMerkleRoot@medium
 pragma solidity ^0.8.20;
 interface IERC20 { function transfer(address, uint256) external returns (bool); }
 contract Airdrop {
@@ -173,7 +173,7 @@ contract Airdrop {
     }
 }
 
-=== B13 | ac:upgradeTo@high
+=== B13 | ac:upgradeTo@medium
 pragma solidity ^0.8.20;
 contract UUPSImpl {
     bytes32 internal constant IMPL = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
@@ -184,7 +184,7 @@ contract UUPSImpl {
     }
 }
 
-=== B14 | ac:setBaseURI@high
+=== B14 | ac:setBaseURI@medium
 pragma solidity ^0.8.20;
 import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
@@ -199,7 +199,7 @@ contract Apes is ERC721, Ownable {
     function _baseURI() internal view override returns (string memory) { return _uri; }
 }
 
-=== B15 | ac:emergencyWithdraw@high
+=== B15 | ac:emergencyWithdraw@medium
 pragma solidity ^0.8.20;
 contract Crowdsale {
     address payable public immutable beneficiary;
@@ -215,7 +215,7 @@ contract Crowdsale {
     }
 }
 
-=== B16 | ac:receiveMessage@high
+=== B16 | ac:receiveMessage@medium
 pragma solidity ^0.8.20;
 contract BridgeReceiver {
     address public immutable endpoint;
@@ -232,7 +232,7 @@ contract BridgeReceiver {
     }
 }
 
-=== B17 | ac:release@high
+=== B17 | ac:release@medium
 pragma solidity ^0.8.20;
 contract Escrow {
     struct Deal { address buyer; address payable seller; uint256 amount; bool done; }
@@ -248,7 +248,7 @@ contract Escrow {
     }
 }
 
-=== B18 | ac:setImplementation@high
+=== B18 | ac:setImplementation@medium
 pragma solidity ^0.6.12;
 abstract contract ProxyStorage { address internal _impl; address internal _admin; }
 contract AdminProxy is ProxyStorage {
@@ -275,7 +275,7 @@ contract NFTStaking {
     }
 }
 
-=== B20 | ac:transferFrom@high
+=== B20 | ac:transferFrom@medium
 pragma solidity ^0.8.20;
 contract MiniERC20 {
     mapping(address => uint256) public balanceOf;
@@ -293,7 +293,7 @@ contract MiniERC20 {
     }
 }
 
-=== B21 | ac:run@high dc:run@critical
+=== B21 | ac:run@medium dc:run@critical
 pragma solidity ^0.8.20;
 contract PluginHost {
     mapping(bytes4 => bool) public known;
@@ -304,7 +304,7 @@ contract PluginHost {
     }
 }
 
-=== B22 | ac:setLogic@high dc:fallback@high
+=== B22 | ac:setLogic@medium dc:fallback@high
 pragma solidity ^0.8.20;
 contract OpenProxy {
     bytes32 private constant S = bytes32(uint256(keccak256("eip1967.proxy.implementation")) - 1);
@@ -321,7 +321,7 @@ contract OpenProxy {
     }
 }
 
-=== B23 | ac:multicallTo@high dc:multicallTo@critical
+=== B23 | ac:multicallTo@medium dc:multicallTo@critical
 pragma solidity ^0.8.4;
 contract Batcher {
     error Failed(uint256 i);
@@ -334,7 +334,7 @@ contract Batcher {
     }
 }
 
-=== B24 | ac:forward@high dc:forward@critical
+=== B24 | ac:forward@medium dc:forward@critical
 pragma solidity ^0.4.24;
 contract WalletLibraryUser {
     address lib;
@@ -346,7 +346,7 @@ contract WalletLibraryUser {
     }
 }
 
-=== B25 | ac:execFromModule@high dc:functionDelegateCall@critical
+=== B25 | ac:execFromModule@medium dc:functionDelegateCall@critical
 pragma solidity ^0.8.20;
 library Exec {
     function functionDelegateCall(address t, bytes memory d) internal returns (bytes memory) {
@@ -364,7 +364,7 @@ contract ModuleManager {
     function execFromModule(address m, bytes calldata d) external { _exec(m, d); }
 }
 
-=== B26 | ac:init@high dc:init@critical
+=== B26 | ac:init@medium dc:init@critical
 pragma solidity ^0.8.20;
 contract DiamondInitLike {
     bool public done;
@@ -378,7 +378,7 @@ contract DiamondInitLike {
     }
 }
 
-=== B27 | ac:close@high sd:close@critical
+=== B27 | ac:close@medium sd:close@critical
 pragma solidity ^0.8.10;
 contract PaymentChannel {
     address payable public sender;
@@ -388,7 +388,7 @@ contract PaymentChannel {
     function close(address payable to) external { selfdestruct(to); }
 }
 
-=== B28 | ac:kill@high ac:withdraw@high sd:kill@critical
+=== B28 | ac:kill@medium ac:withdraw@medium sd:kill@critical
 pragma solidity ^0.4.11;
 contract Faucet {
     function withdraw(uint amount) public { require(amount <= 0.1 ether); msg.sender.transfer(amount); }
@@ -396,7 +396,7 @@ contract Faucet {
     function () public payable {}
 }
 
-=== B29 | ac:destroy@high sd:destroy@critical
+=== B29 | ac:destroy@medium sd:destroy@critical
 pragma solidity ^0.8.17;
 contract Ephemeral {
     address public deployer = msg.sender;
@@ -406,7 +406,7 @@ contract Ephemeral {
     }
 }
 
-=== B30 | ac:end@high sd:_teardown@critical
+=== B30 | ac:end@medium sd:_teardown@critical
 pragma solidity ^0.7.6;
 abstract contract Mortal {
     function _teardown(address payable to) internal virtual { selfdestruct(to); }
@@ -417,7 +417,7 @@ contract Lottery is Mortal {
     function end() external { require(block.timestamp > deadline); _teardown(msg.sender); }
 }
 
-=== B31 | re:withdraw@high
+=== B31 | re:withdraw@medium
 pragma solidity ^0.8.20;
 contract EtherBank {
     mapping(address => uint256) public balances;
@@ -431,7 +431,7 @@ contract EtherBank {
     }
 }
 
-=== B32 | ac:withdraw@high re:withdraw@high
+=== B32 | ac:withdraw@medium re:withdraw@medium
 pragma solidity ^0.4.19;
 contract PrivateBank {
     mapping (address => uint) public credit;
@@ -444,7 +444,7 @@ contract PrivateBank {
     }
 }
 
-=== B33 | re:redeem@high
+=== B33 | re:redeem@medium
 pragma solidity ^0.8.20;
 library SafeTransferLib {
     function safeTransferETH(address to, uint256 amount) internal {
@@ -467,7 +467,7 @@ contract WrappedVault {
     }
 }
 
-=== B34 | re:claim@high
+=== B34 | re:claim@medium
 pragma solidity ^0.8.20;
 abstract contract Payer {
     function _pay(address to, uint256 v) internal { (bool ok, ) = payable(to).call{value: v}(""); require(ok, "pay"); }
@@ -488,7 +488,7 @@ contract Vesting is Payer {
     }
 }
 
-=== B35 | re:bid@high
+=== B35 | re:bid@medium
 pragma solidity ^0.8.20;
 contract EnglishAuction {
     address public highestBidder;
@@ -506,7 +506,7 @@ contract EnglishAuction {
     }
 }
 
-=== B36 | re:withdrawAll@high
+=== B36 | re:withdrawAll@medium
 pragma solidity ^0.8.20;
 contract MultiDeposit {
     struct Pos { uint256 amount; uint256 unlock; }
@@ -521,7 +521,7 @@ contract MultiDeposit {
     }
 }
 
-=== B37 | ac:flash@high re:flash@high
+=== B37 | ac:flash@medium re:flash@medium
 pragma solidity ^0.8.20;
 contract FlashLender {
     uint256 public reserve;
@@ -540,7 +540,7 @@ contract FlashLender {
     }
 }
 
-=== B38 | re:settle@high
+=== B38 | re:settle@medium
 pragma solidity ^0.8.20;
 import "@openzeppelin/contracts/security/ReentrancyGuard.sol";
 contract Raffle is ReentrancyGuard {
@@ -555,7 +555,7 @@ contract Raffle is ReentrancyGuard {
     }
 }
 
-=== B39 | re:unwrap@high
+=== B39 | re:unwrap@medium
 pragma solidity ^0.8.20;
 contract WETHLike {
     mapping(address => uint256) public balanceOf;
@@ -570,7 +570,7 @@ contract WETHLike {
     }
 }
 
-=== B40 | re:cashOut@high
+=== B40 | re:cashOut@medium
 pragma solidity ^0.8.20;
 contract Casino {
     mapping(address => uint256) chips;
@@ -614,7 +614,7 @@ contract Bounty {
     }
 }
 
-=== B43 | re:transferIn@high unc:transferIn@high
+=== B43 | re:transferIn@medium unc:transferIn@high
 pragma solidity ^0.8.20;
 contract TokenVault {
     mapping(address => mapping(address => uint256)) public bal;
@@ -665,7 +665,7 @@ contract MetaRelay {
     }
 }
 
-=== B47 | ac:withdrawAll@high txo:withdrawAll@high
+=== B47 | ac:withdrawAll@medium txo:withdrawAll@high
 pragma solidity ^0.8.20;
 contract Hot {
     address payable immutable keeper;
@@ -692,7 +692,7 @@ contract Config is Auth {
     function setRate(uint256 r) external gated { rate = r; }
 }
 
-=== B49 | ac:pull@high txo:pull@high
+=== B49 | ac:pull@medium txo:pull@high
 pragma solidity ^0.6.0;
 contract Allow {
     mapping(address => bool) public allowed;
@@ -704,7 +704,7 @@ contract Allow {
     receive() external payable {}
 }
 
-=== B50 | ac:spend@high txo:onlyDao@high
+=== B50 | ac:spend@medium txo:onlyDao@high
 pragma solidity ^0.8.0;
 contract DaoTreasury {
     address public dao;
@@ -809,7 +809,7 @@ contract Dividend {
     }
 }
 
-=== B57 | loop:updateAll@medium ~ac:add@medium
+=== B57 | loop:updateAll@medium ~ac:add@low
 pragma solidity ^0.8.20;
 contract MasterChefLike {
     struct Pool { uint256 alloc; uint256 acc; uint256 last; }
@@ -860,7 +860,7 @@ contract Registry {
     }
 }
 
-=== B60 | ac:setWithdrawalAddress@high
+=== B60 | ac:setWithdrawalAddress@medium
 pragma solidity ^0.8.20;
 contract Vault4 {
     address public manager;
@@ -884,7 +884,7 @@ contract Roles {
     function revokeRole(bytes32 role, address who) external { require(_has[ADMIN][msg.sender]); _has[role][who] = false; }
 }
 
-=== B62 | ac:setPendingGovernor@high
+=== B62 | ac:setPendingGovernor@medium
 pragma solidity ^0.8.20;
 contract TimelockLite {
     address public governor;
@@ -909,7 +909,7 @@ contract Burny is ERC20 {
     function burnFrom(address who, uint256 amt) external { _burn(who, amt); }
 }
 
-=== B64 | ac:withdraw@high
+=== B64 | ac:withdraw@medium
 pragma solidity ^0.8.20;
 interface IERC20 { function transfer(address, uint256) external returns (bool); function transferFrom(address, address, uint256) external returns (bool); }
 contract Vault4626ish {
@@ -930,7 +930,7 @@ contract Vault4626ish {
     }
 }
 
-=== B65 | ac:cancelStream@high
+=== B65 | ac:cancelStream@medium
 pragma solidity ^0.8.20;
 interface IERC20 { function transfer(address, uint256) external returns (bool); function transferFrom(address, address, uint256) external returns (bool); }
 contract Streams {
@@ -1398,7 +1398,7 @@ contract Payouts {
     function batch(address payable[] calldata to, uint256[] calldata amt) external payable { require(msg.sender == lead && to.length == amt.length); for (uint256 i; i < to.length; ++i) { (bool ok, ) = to[i].call{value: amt[i]}(""); require(ok); } }
 }
 
-=== C30 | ~ac:put@medium
+=== C30 | ~ac:put@low
 pragma solidity ^0.8.20;
 contract FixedLoop {
     uint256[8] public slots; uint256 public constant N = 8;

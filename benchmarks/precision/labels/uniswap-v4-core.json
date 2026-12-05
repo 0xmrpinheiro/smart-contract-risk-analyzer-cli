@@ -12,7 +12,7 @@
 			"function": "initialize",
 			"ordinal": 1,
 			"line": 116,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function PoolManager.initialize makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "intentional",
 			"reason": "Anyone may create a pool with any valid hook address; calling that hook is the design."
@@ -24,7 +24,7 @@
 			"function": "initialize",
 			"ordinal": 1,
 			"line": 129,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function PoolManager.initialize makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "The beforeInitialize hook is called before the pool is stored by design; hooks are chosen by the pool creator."
@@ -36,7 +36,7 @@
 			"function": "modifyLiquidity",
 			"ordinal": 1,
 			"line": 144,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function PoolManager.modifyLiquidity makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "intentional",
 			"reason": "Anyone may change their own liquidity inside unlock; the call goes to the pool's own hook by design."
@@ -48,7 +48,7 @@
 			"function": "modifyLiquidity",
 			"ordinal": 1,
 			"line": 154,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function PoolManager.modifyLiquidity makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "Hooks run before and after the change by design; deltas must be settled before unlock ends."
@@ -60,7 +60,7 @@
 			"function": "swap",
 			"ordinal": 1,
 			"line": 185,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function PoolManager.swap makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "intentional",
 			"reason": "Anyone may swap inside unlock; the call goes to the pool's own hook by design."
@@ -72,7 +72,7 @@
 			"function": "swap",
 			"ordinal": 1,
 			"line": 200,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function PoolManager.swap makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "Hooks run before and after the swap by design; deltas must be settled before unlock ends."
@@ -84,7 +84,7 @@
 			"function": "donate",
 			"ordinal": 1,
 			"line": 254,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function PoolManager.donate makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "intentional",
 			"reason": "Anyone may donate to a pool inside unlock; the call goes to the pool's own hook by design."
@@ -96,7 +96,7 @@
 			"function": "donate",
 			"ordinal": 1,
 			"line": 264,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function PoolManager.donate makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "Hooks run before and after the donation by design; deltas must be settled before unlock ends."
@@ -108,7 +108,7 @@
 			"function": "take",
 			"ordinal": 1,
 			"line": 289,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function PoolManager.take moves funds between addresses the caller chooses, and no access check was found.",
 			"label": "wrong",
 			"reason": "The amount is charged to the caller's delta, and unlock reverts unless every delta is settled (NonzeroDeltaCount)."
@@ -120,7 +120,7 @@
 			"function": "mint",
 			"ordinal": 1,
 			"line": 320,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function PoolManager.mint changes balanceOf for any address, and no access check was found.",
 			"label": "wrong",
 			"reason": "The claim tokens are charged to the caller's delta, and unlock reverts unless every delta is settled (NonzeroDeltaCount)."

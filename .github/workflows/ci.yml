@@ -102,10 +102,10 @@ jobs:
           node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol > tmp/first-run.txt
           node scripts/check-first-run.mjs tmp/first-run.txt
           set +e
-          node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol --fail-on high > /dev/null
+          node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol --fail-on medium > /dev/null
           code=$?
           set -e
-          echo "exit code with --fail-on high: $code"
+          echo "exit code with --fail-on medium: $code"
           test "$code" -eq 1
 
   audit:

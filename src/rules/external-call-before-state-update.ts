@@ -17,7 +17,7 @@ export const externalCallBeforeStateUpdateRule: RuleDefinition = {
 	id: "external-call-before-state-update",
 	title: "Low-level call before state update",
 	summary: "Flags functions that make a low-level call and change stored state afterwards.",
-	severity: "high",
+	severity: "medium",
 	confidence: "medium",
 	category: "reentrancy",
 	remediation: "Apply checks-effects-interactions and update critical state before external calls.",

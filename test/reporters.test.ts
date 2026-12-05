@@ -33,7 +33,7 @@ describe("reporters", () => {
 			suppressed: 0,
 			target: "test/fixtures/plain-project",
 			projectRoot: "test/fixtures/plain-project",
-			summary: { critical: 1, high: 10, medium: 2, low: 0, total: 13 },
+			summary: { critical: 1, high: 5, medium: 7, low: 0, total: 13 },
 		})
 		expect(report).not.toHaveProperty("score")
 

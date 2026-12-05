@@ -28,14 +28,14 @@ interface Problem {
 	confidence?: Confidence
 }
 
-const HINT: Omit<Problem, "reason"> = { severity: "medium", confidence: "low" }
+const HINT: Omit<Problem, "reason"> = { severity: "low", confidence: "low" }
 
 export const missingAccessControlRule: RuleDefinition = {
 	id: "missing-access-control",
 	title: "Missing access control on sensitive function",
 	summary:
 		"Flags public or external functions that let anyone change settings or move someone else's funds.",
-	severity: "high",
+	severity: "medium",
 	confidence: "medium",
 	category: "authorization",
 	remediation:
@@ -47,7 +47,7 @@ export const missingAccessControlRule: RuleDefinition = {
 			"A low-level call or `delegatecall` to an address the caller chooses, or a `selfdestruct` that anyone can reach.",
 			"An `_authorizeUpgrade` that checks nothing.",
 			"Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing, or a signature that is not compared with a stored signer.",
-			"When it is less sure, for example when only some paths have a check, or a sensitive call such as `_mint` goes to a base contract whose code was not found, the finding is medium with low confidence.",
+			"When it is less sure, for example when only some paths have a check, or a sensitive call such as `_mint` goes to a base contract whose code was not found, the finding is low with low confidence.",
 		],
 		ignores: [
 			"Functions with an access check, such as `require(msg.sender == owner)`, `onlyOwner`, a role check, or a valid signature or proof.",

@@ -11,7 +11,7 @@ contract MultiSig { address[] public owners; mapping(address=>bool) public isOwn
  function execute(uint id) public ownerExists(msg.sender) { if(isConfirmed(id)){ Tx storage t=txs[id]; t.executed=true; (bool s,)=t.to.call{value:t.value}(t.data); require(s); } }
  function isConfirmed(uint id) public view returns(bool){ uint c=0; for(uint i=0;i<owners.length;i++){ if(confirmed[id][owners[i]]) c+=1; if(c==required) return true; } return false; } }
 
-=== b002 multisig broken addOwner and execTransaction | ac:addOwner@high ac:changeRequirement@high ac:execTransaction@high
+=== b002 multisig broken addOwner and execTransaction | ac:addOwner@medium ac:changeRequirement@medium ac:execTransaction@medium
 pragma solidity ^0.8.0;
 contract MultiSig { address[] public owners; mapping(address=>bool) public isOwner; uint public required;
  function addOwner(address o) public { require(!isOwner[o]); isOwner[o]=true; owners.push(o); }
@@ -35,7 +35,7 @@ contract TL { mapping(bytes32=>mapping(address=>bool)) roles; mapping(bytes32=>u
  function execute(address t,uint256 v,bytes calldata d) public payable onlyRoleOrOpenRole(EXECUTOR){ bytes32 id=keccak256(abi.encode(t,v,d)); require(ts[id]>1&&ts[id]<=block.timestamp); ts[id]=1; (bool s,)=t.call{value:v}(d); require(s); }
  function updateDelay(uint256 n) external { require(msg.sender==address(this)); minDelay=n; } }
 
-=== b005 TimelockController open schedule/updateDelay | ac:updateDelay@high ~ac:cancel@medium
+=== b005 TimelockController open schedule/updateDelay | ac:updateDelay@medium ~ac:cancel@low
 pragma solidity ^0.8.20;
 contract TL { mapping(bytes32=>uint256) public ts; uint256 public minDelay;
  function cancel(bytes32 id) public { delete ts[id]; }
@@ -52,7 +52,7 @@ contract Gov { IVotes token; struct P { uint256 forV; uint256 againstV; uint256 
  function setQuorum(uint256 q) external onlyGovernance { quorum=q; }
  function relay(address t,uint256 v,bytes calldata d) external payable onlyGovernance { (bool s,)=t.call{value:v}(d); require(s); } }
 
-=== b007 Governor setQuorum open, relay open | ac:relay@high ac:setVotingDelay@high
+=== b007 Governor setQuorum open, relay open | ac:relay@medium ac:setVotingDelay@medium
 pragma solidity ^0.8.0;
 contract Gov { uint256 public votingDelay; function setVotingDelay(uint256 n) public virtual { _setVotingDelay(n); } function _setVotingDelay(uint256 n) internal { emit S(votingDelay,n); votingDelay=n; } event S(uint256,uint256);
  function relay(address t,uint256 v,bytes calldata d) external payable { (bool s,)=t.call{value:v}(d); require(s); } }
@@ -73,7 +73,7 @@ contract PS { mapping(address=>uint256) _shares; mapping(address=>uint256) _rele
  function releasable(address a) public view returns(uint256){ return (address(this).balance+_totalReleased)*_shares[a]/_totalShares-_released[a]; }
  function release(address payable account) public virtual { require(_shares[account]>0); uint256 payment=releasable(account); require(payment!=0); _totalReleased+=payment; unchecked{ _released[account]+=payment; } Address.sendValue(account,payment); } }
 
-=== b010 PaymentSplitter bad | ac:addPayee@high ac:release@high
+=== b010 PaymentSplitter bad | ac:addPayee@medium ac:release@medium
 pragma solidity ^0.8.0;
 contract PS { mapping(address=>uint256) public shares; address[] payees; uint256 totalShares;
  function addPayee(address account,uint256 s) public { shares[account]=s; payees.push(account); totalShares+=s; }
@@ -89,7 +89,7 @@ contract VW { address private immutable _beneficiary; uint256 _released; mapping
  function release(address token) public virtual { uint256 r=1-_erc20Released[token]; _erc20Released[token]+=r; SafeERC20.safeTransfer(IERC20(token),beneficiary(),r); }
  function vested(uint64 t) public view returns(uint256){ if(t<start) return 0; return (address(this).balance+_released)*(t-start)/duration; } }
 
-=== b012 Vesting setter bad | ac:createSchedule@high ac:revoke@high ac:setBeneficiary@high
+=== b012 Vesting setter bad | ac:createSchedule@medium ac:revoke@medium ac:setBeneficiary@medium
 pragma solidity ^0.8.0;
 contract V { address public beneficiary; struct S { address who; uint256 amount; bool revoked; } mapping(uint256=>S) public schedules; mapping(address=>uint256) public vestedAmount;
  function setBeneficiary(address b) external { beneficiary=b; }
@@ -105,14 +105,14 @@ contract MD { bytes32 public immutable merkleRoot; address public immutable toke
  function claim(uint256 index,address account,uint256 amount,bytes32[] calldata proof) external { require(!isClaimed(index)); bytes32 node=keccak256(abi.encodePacked(index,account,amount)); require(MerkleProof.verify(proof,merkleRoot,node),"bad"); _setClaimed(index); require(IERC20(token).transfer(account,amount)); }
  function claim2(uint256 amount,bytes32[] calldata proof) external { require(!claimed[msg.sender]); if(!MerkleProof.verify(proof,merkleRoot,keccak256(abi.encodePacked(msg.sender,amount)))) revert(); claimed[msg.sender]=true; IERC20(token).transfer(msg.sender,amount); } }
 
-=== b014 airdrop no proof, root setter | ac:claim@high ac:setMerkleRoot@high
+=== b014 airdrop no proof, root setter | ac:claim@medium ac:setMerkleRoot@medium
 pragma solidity ^0.8.0;
 interface IERC20 { function transfer(address,uint256) external returns(bool);}
 contract MD { bytes32 public merkleRoot; address public token; mapping(address=>bool) claimed;
  function setMerkleRoot(bytes32 r) external { merkleRoot=r; }
  function claim(address account,uint256 amount) external { require(!claimed[account]); claimed[account]=true; IERC20(token).transfer(account,amount); } }
 
-=== b015 airdrop root from user | ac:claim@high
+=== b015 airdrop root from user | ac:claim@medium
 pragma solidity ^0.8.0;
 interface IERC20 { function transfer(address,uint256) external returns(bool);} library MerkleProof { function verify(bytes32[] memory p,bytes32 r,bytes32 l) internal pure returns(bool){ bytes32 c=l; for(uint i;i<p.length;i++){ c=keccak256(abi.encodePacked(c,p[i])); } return c==r; } }
 contract MD { IERC20 token; mapping(address=>bool) claimed; function claim(bytes32 root,uint256 amount,bytes32[] calldata proof) external { require(!claimed[msg.sender]); require(MerkleProof.verify(proof,root,keccak256(abi.encode(msg.sender,amount)))); claimed[msg.sender]=true; token.transfer(msg.sender,amount); } }
@@ -134,7 +134,7 @@ contract AH { struct Au { address seller; address nft; uint256 id; uint256 bid; 
  function cancel(uint256 a) external { Au storage u=auctions[a]; require(u.seller==msg.sender&&u.bidder==address(0)); address n=u.nft; uint256 i=u.id; delete auctions[a]; IERC721(n).safeTransferFrom(address(this),msg.sender,i); }
  function claim() external { uint256 c=credits[msg.sender]; credits[msg.sender]=0; payable(msg.sender).transfer(c); } }
 
-=== b018 marketplace cancel/setPrice bug | ac:updatePrice@high ~ac:cancel@medium
+=== b018 marketplace cancel/setPrice bug | ac:updatePrice@medium ~ac:cancel@low
 pragma solidity ^0.8.0;
 interface IERC721 { function transferFrom(address,address,uint256) external; }
 contract M { struct L { address seller; uint256 price; address nft; uint256 id;} mapping(uint256=>L) public listings; uint256 n;
@@ -162,7 +162,7 @@ contract B { mapping(address=>bool) public validators; mapping(bytes32=>bool) pu
  function releaseByRelayer(IERC20 t,address to,uint256 a) external { require(isRelayer[msg.sender],"x"); t.transfer(to,a); }
  function release2(IERC20 t,address to,uint256 a,bytes32 h,uint8 v,bytes32 r,bytes32 s) external { if(ecrecover(h,v,r,s)!=relayer) revert(); t.transfer(to,a); } }
 
-=== b021 bridge bugs: signer unverified | ac:addValidator@high ac:mintWrapped@high ac:release@high
+=== b021 bridge bugs: signer unverified | ac:addValidator@medium ac:mintWrapped@medium ac:release@medium
 pragma solidity ^0.8.0;
 interface IERC20 { function transfer(address,uint256) external returns(bool); function mint(address,uint256) external;} library ECDSA { function recover(bytes32 h,bytes memory s) internal pure returns(address a){ assembly { a:=mload(add(s,h)) } } }
 contract B { mapping(address=>bool) public validators; mapping(bytes32=>bool) public processed; IERC20 wrapped;
@@ -179,7 +179,7 @@ contract E { enum St { Created, Locked, Release, Inactive } address payable publ
  function confirmReceived() external onlyBuyer inState(St.Locked){ state=St.Release; buyer.transfer(value); }
  function refundSeller() external onlySeller inState(St.Release){ state=St.Inactive; seller.transfer(3*value); } }
 
-=== b023 escrow arbiter broken | ac:resolve@high
+=== b023 escrow arbiter broken | ac:resolve@medium
 pragma solidity ^0.8.0;
 contract E { address arbiter; struct D { address payer; address payee; uint amt; bool done; } mapping(uint=>D) ds;
  function resolve(uint id,address payable to) external { D storage d=ds[id]; require(!d.done); d.done=true; to.transfer(d.amt); }
@@ -194,7 +194,7 @@ contract CS { IERC20 token; address payable wallet; uint256 public rate; uint256
  function claimRefund(address payable refundee) public { require(block.timestamp>end&&weiRaised<goal); uint256 a=contributions[refundee]; contributions[refundee]=0; refundee.transfer(a); }
  function finalize() public { require(block.timestamp>end); require(weiRaised>=goal); wallet.transfer(address(this).balance); } }
 
-=== b025 crowdsale bug set rate, withdraw to caller | ac:changeWallet@high ac:setRate@high ac:withdraw@high
+=== b025 crowdsale bug set rate, withdraw to caller | ac:changeWallet@medium ac:setRate@medium ac:withdraw@medium
 pragma solidity ^0.8.0;
 contract CS { address payable wallet; uint256 public rate;
  function setRate(uint256 r) external { require(r>0); rate=r; }
@@ -206,11 +206,11 @@ pragma solidity ^0.4.24;
 contract Owned { address owner; function Owned() public { owner = msg.sender; } modifier onlyOwner { if (msg.sender != owner) throw; _; } function changeOwner(address n) onlyOwner { owner = n; } }
 contract Tok is Owned { mapping(address=>uint) balances; uint public price; function() payable { balances[msg.sender] += msg.value / price; } function setPrice(uint p) onlyOwner { price = p; } function withdraw() onlyOwner { if(!owner.send(this.balance)) throw; } }
 
-=== b027 0.4 misnamed constructor + default visibility | ac:initWallet@high ac:kill@high sd:kill@critical
+=== b027 0.4 misnamed constructor + default visibility | ac:initWallet@medium ac:kill@medium sd:kill@critical
 pragma solidity ^0.4.11;
 contract WalletLibrary { address m_owner; uint m_daily; function initWallet(address _owner, uint d) { m_owner = _owner; m_daily = d; } function kill(address to) external { suicide(to); } }
 
-=== b028 0.4 Rubixi misnamed ctor | ac:DynamicPyramid@high
+=== b028 0.4 Rubixi misnamed ctor | ac:DynamicPyramid@medium
 pragma solidity ^0.4.11;
 contract Rubixi { address private creator; function DynamicPyramid() { creator = msg.sender; } function collectAllFees() { if(msg.sender!=creator) throw; creator.transfer(this.balance); } }
 
@@ -229,7 +229,7 @@ contract SimpleAccount { address public owner; IEntryPoint private immutable _en
  function _call(address target,uint256 value,bytes memory data) internal { (bool success,bytes memory result)=target.call{value:value}(data); if(!success){ assembly { revert(add(result,32),mload(result)) } } }
  function withdrawDepositTo(address payable to,uint256 a) public onlyOwner { to.transfer(a); } }
 
-=== b030 ERC-4337 open execute | ac:changeOwner@high ac:execute@high
+=== b030 ERC-4337 open execute | ac:changeOwner@medium ac:execute@medium
 pragma solidity ^0.8.12;
 contract Acc { address public owner; address immutable ep; constructor(address e){ep=e;}
  modifier onlyEntryPoint(){ if(msg.sender!=ep) revert(); _; }
@@ -286,7 +286,7 @@ contract Factory { address public immutable impl; mapping(address=>address[]) pu
  function create() external returns(address v){ v=Clones.clone(impl); IV(v).initialize(msg.sender); vaultsOf[msg.sender].push(v); all.push(v); }
  function createFor(address user) external returns(address v){ v=Clones.clone(impl); IV(v).initialize(user); vaultsOf[user].push(v); } }
 
-=== b038 factory impl setter open | ~ac:setImplementation@medium
+=== b038 factory impl setter open | ~ac:setImplementation@low
 pragma solidity ^0.8.0;
 contract Factory { address public impl; mapping(uint8=>address) public impls; function setImplementation(uint8 k,address i) external { require(i!=address(0)); impls[k]=i; } }
 
@@ -302,7 +302,7 @@ contract P { bytes32 constant A=0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee11
  function _fallback() internal { address i=_implementation(); assembly { calldatacopy(0,0,calldatasize()) let r:=delegatecall(gas(),i,0,calldatasize(),0,0) returndatacopy(0,0,returndatasize()) switch r case 0 { revert(0,returndatasize()) } default { return(0,returndatasize()) } } }
  fallback() external payable { _fallback(); } }
 
-=== b040 proxy open upgrade | ac:changeAdmin@high ac:upgradeTo@high dc:_delegate@high
+=== b040 proxy open upgrade | ac:changeAdmin@medium ac:upgradeTo@medium dc:_delegate@high
 pragma solidity ^0.8.0;
 contract P { bytes32 constant I=0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc; address admin;
  function upgradeTo(address n) external { bytes32 s=I; assembly { sstore(s,n) } }
@@ -320,7 +320,7 @@ contract OwnershipFacet { function transferOwnership(address n) external { LibDi
 contract CutFacet { function diamondCut(bytes4[] calldata s,address f,address i,bytes calldata c) external { LibDiamond.enforceIsContractOwner(); LibDiamond.diamondCut(s,f,i,c); } }
 contract Diamond { constructor(address o) payable { LibDiamond.setContractOwner(o); } fallback() external payable { LibDiamond.DS storage d=LibDiamond.ds(); address f=d.facet[msg.sig]; require(f!=address(0)); assembly { calldatacopy(0,0,calldatasize()) let r:=delegatecall(gas(),f,0,calldatasize(),0,0) returndatacopy(0,0,returndatasize()) switch r case 0 { revert(0,returndatasize()) } default { return(0,returndatasize()) } } } receive() external payable {} }
 
-=== b042 diamond open cut | ac:diamondCut@high ac:transferOwnership@high dc:initializeDiamondCut@critical
+=== b042 diamond open cut | ac:diamondCut@medium ac:transferOwnership@medium dc:initializeDiamondCut@critical
 pragma solidity ^0.8.0;
 library LibDiamond { bytes32 constant POS=keccak256("diamond.standard"); struct DS { mapping(bytes4=>address) facet; address contractOwner; } function ds() internal pure returns(DS storage s){ bytes32 p=POS; assembly { s.slot:=p } }
  function setContractOwner(address n) internal { ds().contractOwner=n; }
@@ -354,7 +354,7 @@ contract Lazy is ERC721, EIP712 { address public signer; mapping(bytes32=>bool) 
  function publicMint(uint256 n) external payable { require(msg.value==n*0.1 ether); for(uint256 i;i<n;i++) _safeMint(msg.sender,i); }
  function freeMint(uint256 id) external { require(balanceOf(msg.sender)==0); _safeMint(msg.sender,id); } }
 
-=== b046 NFT reserve mint open, setBaseURI open, withdraw open | ac:setBaseURI@high ac:withdrawAll@high ~ac:flipSale@medium ~ac:reserve@medium
+=== b046 NFT reserve mint open, setBaseURI open, withdraw open | ac:setBaseURI@medium ac:withdrawAll@medium ~ac:flipSale@low ~ac:reserve@low
 pragma solidity ^0.8.0;
 import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 contract N is ERC721 { string private _base; bool public saleActive; address treasury; uint256 supply; constructor() ERC721("a","b") {}
@@ -373,7 +373,7 @@ contract WETH9 { mapping(address=>uint) public balanceOf; mapping(address=>mappi
  function transfer(address dst,uint wad) public returns(bool){ return transferFrom(msg.sender,dst,wad); }
  function transferFrom(address src,address dst,uint wad) public returns(bool){ require(balanceOf[src]>=wad); if(src!=msg.sender&&allowance[src][msg.sender]!=uint(-1)){ require(allowance[src][msg.sender]>=wad); allowance[src][msg.sender]-=wad; } balanceOf[src]-=wad; balanceOf[dst]+=wad; return true; } }
 
-=== b048 WETH bug transferFrom | ac:transferFrom@high
+=== b048 WETH bug transferFrom | ac:transferFrom@medium
 pragma solidity ^0.4.18;
 contract WETH9 { mapping(address=>uint) public balanceOf; mapping(address=>mapping(address=>uint)) public allowance;
  function transferFrom(address src,address dst,uint wad) public returns(bool){ require(balanceOf[src]>=wad); if(src==msg.sender&&allowance[src][msg.sender]!=uint(-1)){ allowance[src][msg.sender]-=wad; } balanceOf[src]-=wad; balanceOf[dst]+=wad; return true; } }
@@ -395,7 +395,7 @@ contract S { address public owner; bool public paused; mapping(address=>bool) pu
  function blacklist(address a) external onlyOwner { blacklisted[a]=true; }
  function configureMinter(address m,uint256 a) external onlyOwner { minters[m]=true; minterAllowed[m]=a; } }
 
-=== b051 only whenNotPaused/notBlacklisted as guard | ac:blacklist@high ac:configureMinter@high ac:mint@high ac:pause@high
+=== b051 only whenNotPaused/notBlacklisted as guard | ac:blacklist@medium ac:configureMinter@medium ac:mint@medium ac:pause@medium
 pragma solidity ^0.8.0;
 contract S { bool public paused; mapping(address=>bool) public blacklisted; mapping(address=>uint256) balances; mapping(address=>bool) minters;
  modifier whenNotPaused(){ require(!paused); _; } modifier notBlacklisted(address a){ require(!blacklisted[a]); _; }
@@ -412,7 +412,7 @@ contract F { address public immutable treasury; address payable public dao; IERC
  function distribute() external { uint256 f=accFees; accFees=0; token.transfer(dao,f); }
  function poke() external { accFees=token.balanceOf(address(this)); } }
 
-=== b053 Rescue with arbitrary | ac:approveToken@high ac:rescue@high ac:sweepETH@high
+=== b053 Rescue with arbitrary | ac:approveToken@medium ac:rescue@medium ac:sweepETH@medium
 pragma solidity ^0.8.0;
 interface IERC20 { function balanceOf(address) external view returns(uint256); function transfer(address,uint256) external returns(bool); function approve(address,uint256) external returns(bool);}
 contract F { function rescue(IERC20 t,address to) external { t.transfer(to,t.balanceOf(address(this))); }
@@ -426,13 +426,13 @@ contract St { IERC721 nft; mapping(uint256=>address) public stakerOf; mapping(ui
  function stake(uint256[] calldata ids) external { for(uint256 i;i<ids.length;i++){ require(nft.ownerOf(ids[i])==msg.sender); nft.transferFrom(msg.sender,address(this),ids[i]); stakerOf[ids[i]]=msg.sender; since[ids[i]]=block.timestamp; } }
  function unstake(uint256[] calldata ids) external { for(uint256 i;i<ids.length;i++){ uint256 id=ids[i]; require(stakerOf[id]==msg.sender,"not yours"); delete stakerOf[id]; points[msg.sender]+=block.timestamp-since[id]; nft.transferFrom(address(this),msg.sender,id); } } }
 
-=== b055 unstake without owner check | ac:unstake@high
+=== b055 unstake without owner check | ac:unstake@medium
 pragma solidity ^0.8.0;
 interface IERC721 { function transferFrom(address,address,uint256) external; }
 contract St { IERC721 nft; mapping(uint256=>address) public stakerOf; mapping(address=>uint256) points; mapping(uint256=>uint256) since;
  function unstake(uint256 id) external { require(stakerOf[id]!=address(0)); delete stakerOf[id]; points[msg.sender]+=block.timestamp-since[id]; nft.transferFrom(address(this),msg.sender,id); } }
 
-=== b056 withdraw for id without owner check | ~ac:withdrawPosition@medium
+=== b056 withdraw for id without owner check | ~ac:withdrawPosition@low
 pragma solidity ^0.8.0;
 contract St { struct Pos { address owner; uint256 amt; } mapping(uint256=>Pos) public pos; uint256 n;
  function open() external payable { pos[n++]=Pos(msg.sender,msg.value); }
@@ -458,7 +458,7 @@ contract Reg { struct Rec { address owner; address resolver; uint64 ttl; } mappi
  function register(bytes32 n) external { require(names[n]==address(0)); names[n]=msg.sender; }
  function setProfile(string calldata s) external { profile[msg.sender]=s; } }
 
-=== b059 ENS without authorised | ac:setOwner@high ~ac:setResolver@medium
+=== b059 ENS without authorised | ac:setOwner@medium ~ac:setResolver@low
 pragma solidity ^0.8.0;
 contract Reg { struct Rec { address owner; address resolver; uint64 ttl; } mapping(bytes32=>Rec) records;
  function setOwner(bytes32 node,address o) public { records[node].owner=o; }
@@ -476,34 +476,34 @@ contract C { address private _gov; mapping(address=>uint8) private _level; uint2
  function setCap5(uint256 c) external { assert(msg.sender==_gov); cap=c; } }
 
 
-=== b061 loop checks the token, not the caller | ac:unstake@high
+=== b061 loop checks the token, not the caller | ac:unstake@medium
 pragma solidity ^0.8.0;
 interface IERC721 { function transferFrom(address,address,uint256) external; }
 contract St { IERC721 nft; mapping(uint256=>address) public stakerOf;
  function unstake(uint256[] calldata ids) external { for(uint256 i;i<ids.length;i++){ uint256 id=ids[i]; require(stakerOf[id]!=address(0),"not staked"); delete stakerOf[id]; nft.transferFrom(address(this),msg.sender,id); } } }
 
-=== b062 loop checks the caller only for some tokens | ac:unstake@high
+=== b062 loop checks the caller only for some tokens | ac:unstake@medium
 pragma solidity ^0.8.0;
 interface IERC721 { function transferFrom(address,address,uint256) external; }
 contract St { IERC721 nft; mapping(uint256=>address) public stakerOf;
  function unstake(uint256[] calldata ids) external { for(uint256 i;i<ids.length;i++){ uint256 id=ids[i]; if (id > 100) { require(stakerOf[id]==msg.sender); } delete stakerOf[id]; nft.transferFrom(address(this),msg.sender,id); } } }
 
-=== b063 loop: continue skips the caller check | ac:setMany@high
+=== b063 loop: continue skips the caller check | ac:setMany@medium
 pragma solidity ^0.8.0;
 contract A { address public owner; address admin; mapping(uint256=>uint256) cfg;
  function setMany(uint256[] calldata ids, address newOwner) external { for (uint256 i; i < ids.length; i++) { if (ids[i] == 0) { owner = newOwner; continue; } require(msg.sender == admin); cfg[ids[i]] = 1; } } }
 
-=== b064 loop: return skips the caller check | ac:setMany@high
+=== b064 loop: return skips the caller check | ac:setMany@medium
 pragma solidity ^0.8.0;
 contract A { address public owner; address admin; mapping(uint256=>uint256) cfg;
  function setMany(uint256[] calldata ids, address newOwner) external { for (uint256 i; i < ids.length; i++) { if (ids[i] == 0) { owner = newOwner; return; } require(msg.sender == admin); cfg[ids[i]] = 1; } } }
 
-=== b065 loop: break skips the caller check | ac:setMany@high
+=== b065 loop: break skips the caller check | ac:setMany@medium
 pragma solidity ^0.8.0;
 contract A { address public owner; address admin; mapping(uint256=>uint256) cfg;
  function setMany(uint256[] calldata ids, address newOwner) external { for (uint256 i; i < ids.length; i++) { if (ids[i] == 0) { owner = newOwner; break; } require(msg.sender == admin); cfg[ids[i]] = 1; } } }
 
-=== b066 while loop: break skips the caller check | ac:f@high
+=== b066 while loop: break skips the caller check | ac:f@medium
 pragma solidity ^0.8.0;
 contract A { address public owner; address admin;
  function f(address newOwner, uint256 n) external { uint256 i; while (i < n) { owner = newOwner; i++; if (i == n) { break; } require(msg.sender == admin); } } }

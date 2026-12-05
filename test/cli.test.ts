@@ -124,6 +124,7 @@ describe("cli", () => {
 		expect(args[0]).toBe("analyze")
 		expect(await runCli(args, streams.io)).toBe(0)
 		expect(streams.stdout()).toBe(output)
-		expect(await runCli([...args, "--fail-on", "high"], createIo().io)).toBe(1)
+		expect(await runCli([...args, "--fail-on", "high"], createIo().io)).toBe(0)
+		expect(await runCli([...args, "--fail-on", "medium"], createIo().io)).toBe(1)
 	})
 })

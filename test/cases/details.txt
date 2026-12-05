@@ -1,4 +1,4 @@
-=== a lookup that does not give rights | ac:setFee@high
+=== a lookup that does not give rights | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -9,7 +9,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function setFee(uint256 f) external { require(reg.hasVoted(msg.sender)); fee = f; }
 }
 
-=== a minimum that everyone has | ac:setFee@high
+=== a minimum that everyone has | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -20,7 +20,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function setFee(uint256 f) external { require(level[msg.sender] >= 0); fee = f; }
 }
 
-=== everyone who has no right | ac:setFee@high
+=== everyone who has no right | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -31,7 +31,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function setFee(uint256 f) external { require(wards[msg.sender] == 0); fee = f; }
 }
 
-=== everyone with the first enum value | ac:setFee@high
+=== everyone with the first enum value | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -53,7 +53,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function setFee(uint256 f) external { require(reg.isAdmin(msg.sender) == true); fee = f; }
 }
 
-=== a check of the value | ac:setFee@high
+=== a check of the value | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -64,7 +64,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function setFee(uint256 f) external { require(reg.verifyFeeLimit(f, fee)); fee = f; }
 }
 
-=== a right of someone else | ac:setFee@high
+=== a right of someone else | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -109,7 +109,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function take(Order memory o, address to) external { require(_isMine(o)); balances[o.maker] -= o.amount; balances[to] += o.amount; } function _isMine(Order memory o) internal view returns (bool) { return o.maker == msg.sender; }
 }
 
-=== a payment by some callers only | ac:buy@high
+=== a payment by some callers only | ac:buy@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -120,7 +120,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function buy(address to, uint256 a) external { if (isFree[msg.sender]) { token.transferFrom(msg.sender, address(this), a); } token.mint(to, a); }
 }
 
-=== a change in a catch block | ac:go@high
+=== a change in a catch block | ac:go@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -153,7 +153,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function go(uint256 a) external { if (a > 1) { owner = msg.sender; revert(); } }
 }
 
-=== an allowance of someone else | ac:go@high
+=== an allowance of someone else | ac:go@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -165,7 +165,7 @@ contract T is Missing { address owner; uint256 fee; uint256 reward; IReg reg; IE
 function go(address from, address to, uint256 a) external { _spendAllowance(from, to, a); balances[from] -= a; }
 }
 
-=== a check in a branch | ac:go@high
+=== a check in a branch | ac:go@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -176,7 +176,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function go(address from, uint256 a, bool x) external { if (x) { _check(from); } balances[from] -= a; } function _check(address a) internal view { require(a == msg.sender); }
 }
 
-=== a check in one half of a choice | ac:setFee@high
+=== a check in one half of a choice | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -187,7 +187,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function setFee(uint256 f) external { bool ok = f > 1 ? _only() : true; require(ok); fee = f; } function _only() internal view returns (bool) { require(msg.sender == owner); return true; }
 }
 
-=== a check that stops only sometimes | ac:setFee@high
+=== a check that stops only sometimes | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -220,7 +220,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function setFee(uint256 f) external { if (msg.sender != owner) { assembly { return(0, 0) } } fee = f; }
 }
 
-=== a record that is only logged | ~ac:go@medium
+=== a record that is only logged | ~ac:go@low
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -231,7 +231,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function go() external { emit E(paid[msg.sender]); payable(msg.sender).transfer(reward); }
 }
 
-=== a parameter that is changed first | ac:setFee@high
+=== a parameter that is changed first | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -253,7 +253,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function setFee(uint256 f) external { require(_a()); fee = f; } function _a() internal view returns (bool) { return _b(); } function _b() internal view returns (bool) { return _c(); } function _c() internal view returns (bool) { return _d(); } function _d() internal view returns (bool) { return msg.sender == owner; }
 }
 
-=== the second result of a recovery | ac:setFee@high
+=== the second result of a recovery | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -275,7 +275,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function setFee(uint256 f) external { require(msgSender() == owner); fee = f; } function msgSender() internal view returns (address) { return tx.gasprice > 0 ? msg.sender : msg.sender; }
 }
 
-=== a list that shrinks after a call | re:go@high
+=== a list that shrinks after a call | re:go@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -297,7 +297,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function start() external { require(owner == 0x0); owner = msg.sender; }
 }
 
-=== a wrapped call of old code | dc:go@critical ac:go@high
+=== a wrapped call of old code | dc:go@critical ac:go@medium
 pragma solidity ^0.4.11;
 contract T { address owner;
 function go(address t) public { require(t.callcode(msg.data)); }
@@ -366,7 +366,7 @@ contract T is A { uint256 fee;
 function _check() internal override {} function setFee(uint256 f) external { A._check(); fee = f; }
 }
 
-=== a base of a base that is missing | ~ac:setFee@medium
+=== a base of a base that is missing | ~ac:setFee@low
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -379,7 +379,7 @@ contract T is B {
 function setFee(uint256 f) external { _setFee(f); }
 }
 
-=== a delegatecall before the check | dc:_run@critical ac:go@high
+=== a delegatecall before the check | dc:_run@critical ac:go@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -390,7 +390,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function go(address t, bytes calldata d, bool x) external { if (x) { _run(t, d); return; } require(msg.sender == owner); fee = 1; } function _run(address t, bytes calldata d) internal { (bool s, ) = t.delegatecall(d); require(s); }
 }
 
-=== a paid call with data | ac:go@high
+=== a paid call with data | ac:go@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -412,7 +412,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function take(uint256 id) external { require(paid[msg.sender] > 0); pools[id].owner = msg.sender; }
 }
 
-=== own credit next to other code | ~ac:go@medium
+=== own credit next to other code | ~ac:go@low
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -501,7 +501,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function go(bool x) external { if (x) { (bool s, ) = msg.sender.call(""); require(s); return; } done = true; }
 }
 
-=== a helper that calls another helper | re:go@high re:_outer@high
+=== a helper that calls another helper | re:go@medium re:_outer@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -512,7 +512,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function go() external { _outer(); balances[msg.sender] = 0; } function _outer() internal { _inner(); done = true; } function _inner() internal { (bool s, ) = msg.sender.call(""); require(s); }
 }
 
-=== a signer that anyone can be | ac:setFee@high
+=== a signer that anyone can be | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -523,7 +523,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function setFee(uint256 f, uint8 v, bytes32 r, bytes32 s) external { require(ecrecover(keccak256(abi.encode(f)), v, r, s) == msg.sender); fee = f; }
 }
 
-=== a proof of fixed values | ac:setFee@high
+=== a proof of fixed values | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -545,7 +545,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function move(address from, address to, uint256 a) external { require(from == msg.sender || ok[from][msg.sender]); balances[from] -= a; balances[to] += a; } mapping(address => mapping(address => bool)) ok;
 }
 
-=== a sender that may be anyone | ac:move@high
+=== a sender that may be anyone | ac:move@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -556,7 +556,7 @@ contract T { address owner; uint256 fee; uint256 reward; IReg reg; IERC20 token;
 function move(address from, address to, uint256 a) external { require(from == msg.sender || to == msg.sender); balances[from] -= a; balances[to] += a; }
 }
 
-=== a pause check in the name | ac:setFee@high
+=== a pause check in the name | ac:setFee@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }
@@ -568,7 +568,7 @@ contract T is Missing { address owner; uint256 fee; uint256 reward; IReg reg; IE
 function setFee(uint256 f) external onlyWhenNotPaused { fee = f; }
 }
 
-=== a payment of nothing | ac:buy@high
+=== a payment of nothing | ac:buy@medium
 pragma solidity ^0.8.20;
 interface IReg { function hasVoted(address a) external view returns (bool); function isAdmin(address a) external view returns (bool); function isAuthorized(address a) external view returns (bool); function verifyFeeLimit(uint256 a, uint256 b) external view returns (bool); function note(address a) external; function act() external; }
 interface IERC20 { function transfer(address t, uint256 a) external returns (bool); function transferFrom(address f, address t, uint256 a) external returns (bool); function mint(address t, uint256 a) external; }

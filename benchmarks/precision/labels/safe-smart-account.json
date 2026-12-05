@@ -12,7 +12,7 @@
 			"function": "simulate",
 			"ordinal": 1,
 			"line": 42,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function SimulateTxAccessor.simulate makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "intentional",
 			"reason": "onlyDelegateCall: meant to run inside a Safe through simulateAndRevert, which always reverts."
@@ -60,7 +60,7 @@
 			"function": "multiSend",
 			"ordinal": 1,
 			"line": 30,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function MultiSend.multiSend makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "intentional",
 			"reason": "A batch helper that reverts unless called by delegatecall; the calling Safe decides who may use it."
@@ -84,7 +84,7 @@
 			"function": "multiSend",
 			"ordinal": 1,
 			"line": 25,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function MultiSendCallOnly.multiSend makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "intentional",
 			"reason": "A stateless batch helper that holds no funds; it is meant to be delegatecalled by a Safe, which checks owners."
@@ -108,7 +108,7 @@
 			"function": "execTransaction",
 			"ordinal": 1,
 			"line": 139,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function Safe.execTransaction makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "wrong",
 			"reason": "checkSignatures(txHash, ..) requires threshold signatures of the owners before the call."
@@ -120,7 +120,7 @@
 			"function": "execTransaction",
 			"ordinal": 1,
 			"line": 32,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function SafeL2.execTransaction makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "wrong",
 			"reason": "Calls Safe.execTransaction, which requires threshold owner signatures through checkSignatures."

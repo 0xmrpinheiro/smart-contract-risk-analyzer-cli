@@ -21,8 +21,8 @@
   "summary": {
     "total": 13,
     "critical": 1,
-    "high": 10,
-    "medium": 2,
+    "high": 5,
+    "medium": 7,
     "low": 0
   },
   "findings": [
@@ -65,25 +65,6 @@
       "functionName": "insecureWithdraw"
     },
     {
-      "ruleId": "external-call-before-state-update",
-      "title": "Low-level call before state update",
-      "severity": "high",
-      "confidence": "medium",
-      "category": "reentrancy",
-      "message": "Function VulnerableVault.insecureWithdraw makes a low-level call before it updates stored state.",
-      "remediation": "Apply checks-effects-interactions and update critical state before external calls.",
-      "location": {
-        "filePath": "test/fixtures/plain-project/contracts/VulnerableVault.sol",
-        "relativePath": "contracts/VulnerableVault.sol",
-        "line": 20,
-        "column": 23,
-        "endLine": 20,
-        "endColumn": 71
-      },
-      "contractName": "VulnerableVault",
-      "functionName": "insecureWithdraw"
-    },
-    {
       "ruleId": "unchecked-low-level-call",
       "title": "Unchecked low-level call result",
       "severity": "high",
@@ -103,25 +84,6 @@
       "functionName": "insecureWithdraw"
     },
     {
-      "ruleId": "missing-access-control",
-      "title": "Missing access control on sensitive function",
-      "severity": "high",
-      "confidence": "medium",
-      "category": "authorization",
-      "message": "Function VulnerableVault.uncheckedPayout makes a low-level call to an address that is not fixed, and no access check was found.",
-      "remediation": "Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.",
-      "location": {
-        "filePath": "test/fixtures/plain-project/contracts/VulnerableVault.sol",
-        "relativePath": "contracts/VulnerableVault.sol",
-        "line": 25,
-        "column": 5,
-        "endLine": 25,
-        "endColumn": 81
-      },
-      "contractName": "VulnerableVault",
-      "functionName": "uncheckedPayout"
-    },
-    {
       "ruleId": "unchecked-low-level-call",
       "title": "Unchecked low-level call result",
       "severity": "high",
@@ -139,25 +101,6 @@
       },
       "contractName": "VulnerableVault",
       "functionName": "uncheckedPayout"
-    },
-    {
-      "ruleId": "missing-access-control",
-      "title": "Missing access control on sensitive function",
-      "severity": "high",
-      "confidence": "medium",
-      "category": "authorization",
-      "message": "Function VulnerableVault.runPlugin makes a low-level delegatecall to an address that is not fixed, and no access check was found.",
-      "remediation": "Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.",
-      "location": {
-        "filePath": "test/fixtures/plain-project/contracts/VulnerableVault.sol",
-        "relativePath": "contracts/VulnerableVault.sol",
-        "line": 29,
-        "column": 5,
-        "endLine": 29,
-        "endColumn": 53
-      },
-      "contractName": "VulnerableVault",
-      "functionName": "runPlugin"
     },
     {
       "ruleId": "delegatecall-usage",
@@ -198,9 +141,66 @@
       "functionName": "runPlugin"
     },
     {
+      "ruleId": "external-call-before-state-update",
+      "title": "Low-level call before state update",
+      "severity": "medium",
+      "confidence": "medium",
+      "category": "reentrancy",
+      "message": "Function VulnerableVault.insecureWithdraw makes a low-level call before it updates stored state.",
+      "remediation": "Apply checks-effects-interactions and update critical state before external calls.",
+      "location": {
+        "filePath": "test/fixtures/plain-project/contracts/VulnerableVault.sol",
+        "relativePath": "contracts/VulnerableVault.sol",
+        "line": 20,
+        "column": 23,
+        "endLine": 20,
+        "endColumn": 71
+      },
+      "contractName": "VulnerableVault",
+      "functionName": "insecureWithdraw"
+    },
+    {
       "ruleId": "missing-access-control",
       "title": "Missing access control on sensitive function",
-      "severity": "high",
+      "severity": "medium",
+      "confidence": "medium",
+      "category": "authorization",
+      "message": "Function VulnerableVault.uncheckedPayout makes a low-level call to an address that is not fixed, and no access check was found.",
+      "remediation": "Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.",
+      "location": {
+        "filePath": "test/fixtures/plain-project/contracts/VulnerableVault.sol",
+        "relativePath": "contracts/VulnerableVault.sol",
+        "line": 25,
+        "column": 5,
+        "endLine": 25,
+        "endColumn": 81
+      },
+      "contractName": "VulnerableVault",
+      "functionName": "uncheckedPayout"
+    },
+    {
+      "ruleId": "missing-access-control",
+      "title": "Missing access control on sensitive function",
+      "severity": "medium",
+      "confidence": "medium",
+      "category": "authorization",
+      "message": "Function VulnerableVault.runPlugin makes a low-level delegatecall to an address that is not fixed, and no access check was found.",
+      "remediation": "Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.",
+      "location": {
+        "filePath": "test/fixtures/plain-project/contracts/VulnerableVault.sol",
+        "relativePath": "contracts/VulnerableVault.sol",
+        "line": 29,
+        "column": 5,
+        "endLine": 29,
+        "endColumn": 53
+      },
+      "contractName": "VulnerableVault",
+      "functionName": "runPlugin"
+    },
+    {
+      "ruleId": "missing-access-control",
+      "title": "Missing access control on sensitive function",
+      "severity": "medium",
       "confidence": "medium",
       "category": "authorization",
       "message": "Function VulnerableVault.emergencyDestroy can run selfdestruct, and no access check was found.",
@@ -215,25 +215,6 @@
       },
       "contractName": "VulnerableVault",
       "functionName": "emergencyDestroy"
-    },
-    {
-      "ruleId": "missing-access-control",
-      "title": "Missing access control on sensitive function",
-      "severity": "high",
-      "confidence": "medium",
-      "category": "authorization",
-      "message": "Function VulnerableVault.setFee changes balances for any address, and no access check was found.",
-      "remediation": "Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.",
-      "location": {
-        "filePath": "test/fixtures/plain-project/contracts/VulnerableVault.sol",
-        "relativePath": "contracts/VulnerableVault.sol",
-        "line": 47,
-        "column": 5,
-        "endLine": 47,
-        "endColumn": 64
-      },
-      "contractName": "VulnerableVault",
-      "functionName": "setFee"
     },
     {
       "ruleId": "weak-randomness",
@@ -272,6 +253,25 @@
       },
       "contractName": "VulnerableVault",
       "functionName": "airdrop"
+    },
+    {
+      "ruleId": "missing-access-control",
+      "title": "Missing access control on sensitive function",
+      "severity": "medium",
+      "confidence": "medium",
+      "category": "authorization",
+      "message": "Function VulnerableVault.setFee changes balances for any address, and no access check was found.",
+      "remediation": "Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.",
+      "location": {
+        "filePath": "test/fixtures/plain-project/contracts/VulnerableVault.sol",
+        "relativePath": "contracts/VulnerableVault.sol",
+        "line": 47,
+        "column": 5,
+        "endLine": 47,
+        "endColumn": 64
+      },
+      "contractName": "VulnerableVault",
+      "functionName": "setFee"
     }
   ],
   "rulesTriggered": [
@@ -290,20 +290,6 @@
       "count": 1
     },
     {
-      "ruleId": "external-call-before-state-update",
-      "title": "Low-level call before state update",
-      "severity": "high",
-      "category": "reentrancy",
-      "count": 1
-    },
-    {
-      "ruleId": "missing-access-control",
-      "title": "Missing access control on sensitive function",
-      "severity": "high",
-      "category": "authorization",
-      "count": 4
-    },
-    {
       "ruleId": "tx-origin-auth",
       "title": "tx.origin used for authorization",
       "severity": "high",
@@ -316,6 +302,20 @@
       "severity": "high",
       "category": "error-handling",
       "count": 3
+    },
+    {
+      "ruleId": "external-call-before-state-update",
+      "title": "Low-level call before state update",
+      "severity": "medium",
+      "category": "reentrancy",
+      "count": 1
+    },
+    {
+      "ruleId": "missing-access-control",
+      "title": "Missing access control on sensitive function",
+      "severity": "medium",
+      "category": "authorization",
+      "count": 4
     },
     {
       "ruleId": "unbounded-storage-loop",

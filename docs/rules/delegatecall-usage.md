@@ -6,7 +6,7 @@ Flags delegatecall usage because it executes foreign code in the current context
 
 | Default severity | Confidence | Category |
 | --- | --- | --- |
-| critical | high | execution-context |
+| high | high | execution-context |
 
 These are the defaults. When the rule rates a finding differently, the list below says so.
 Findings with `low` confidence never change the exit code.
@@ -48,7 +48,7 @@ contract Runner {
 | Line | Rule | Severity | Message |
 | --- | --- | --- | --- |
 | 6 | `delegatecall-usage` | critical | Function Runner.run uses delegatecall, which can expose storage and execution-context risk. |
-| 5 | `missing-access-control` | high | Function Runner.run makes a low-level delegatecall to an address that is not fixed, and no access check was found. |
+| 5 | `missing-access-control` | medium | Function Runner.run makes a low-level delegatecall to an address that is not fixed, and no access check was found. |
 
 The same code also matches another rule, so its finding is listed too.
 

@@ -6,7 +6,7 @@ Flags public or external functions that let anyone change settings or move someo
 
 | Default severity | Confidence | Category |
 | --- | --- | --- |
-| high | medium | authorization |
+| medium | medium | authorization |
 
 These are the defaults. When the rule rates a finding differently, the list below says so.
 Findings with `low` confidence never change the exit code.
@@ -18,7 +18,7 @@ Findings with `low` confidence never change the exit code.
 - A low-level call or `delegatecall` to an address the caller chooses, or a `selfdestruct` that anyone can reach.
 - An `_authorizeUpgrade` that checks nothing.
 - Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing, or a signature that is not compared with a stored signer.
-- When it is less sure, for example when only some paths have a check, or a sensitive call such as `_mint` goes to a base contract whose code was not found, the finding is medium with low confidence.
+- When it is less sure, for example when only some paths have a check, or a sensitive call such as `_mint` goes to a base contract whose code was not found, the finding is low with low confidence.
 
 ## What it does not flag
 
@@ -57,7 +57,7 @@ contract Market {
 
 | Line | Rule | Severity | Message |
 | --- | --- | --- | --- |
-| 12 | `missing-access-control` | high | Function Market.setFee changes fee, and no access check was found. |
+| 12 | `missing-access-control` | medium | Function Market.setFee changes fee, and no access check was found. |
 
 Run it yourself after `pnpm build`:
 

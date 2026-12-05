@@ -26,7 +26,7 @@ contract ERC20 is Context {
   function _burn(address account, uint256 value) internal { if (account == address(0)) revert(); _update(account, address(0), value); }
 }
 
-=== a002 erc20 burnFrom no allowance | ac:burnFrom@high
+=== a002 erc20 burnFrom no allowance | ac:burnFrom@medium
 pragma solidity ^0.8.20;
 contract T { mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>uint256)) public allowance; uint256 public totalSupply;
  function transfer(address to,uint256 v) external returns(bool){ balanceOf[msg.sender]-=v; unchecked{balanceOf[to]+=v;} return true;}
@@ -49,7 +49,7 @@ abstract contract ERC20 { mapping(address => uint256) public balanceOf; mapping(
    allowance[recoveredAddress][spender] = value; } }
 }
 
-=== a004 solmate permit without signer check | ac:permit@high
+=== a004 solmate permit without signer check | ac:permit@medium
 pragma solidity >=0.8.0;
 abstract contract ERC20 { mapping(address => mapping(address => uint256)) public allowance; mapping(address=>uint256) public nonces;
  function permit(address owner,address spender,uint256 value,uint256 deadline,uint8 v,bytes32 r,bytes32 s) public virtual {
@@ -59,7 +59,7 @@ abstract contract ERC20 { mapping(address => mapping(address => uint256)) public
   allowance[owner][spender] = value; }
 }
 
-=== a005 transferFrom missing allowance | ac:transferFrom@high
+=== a005 transferFrom missing allowance | ac:transferFrom@medium
 pragma solidity ^0.8.0;
 contract T { mapping(address=>uint256) balances; mapping(address=>mapping(address=>uint256)) allowed;
  function transferFrom(address from,address to,uint256 value) public returns(bool){ require(balances[from]>=value); balances[from]-=value; balances[to]+=value; return true; } }
@@ -87,7 +87,7 @@ contract DSAuth { DSAuthority public authority; address public owner;
  function isAuthorized(address src, bytes4 sig) internal view returns (bool) {
   if (src == address(this)) { return true; } else if (src == owner) { return true; } else if (authority == DSAuthority(0)) { return false; } else { return authority.canCall(src, address(this), sig); } } }
 
-=== a008 maker wards file2 | ac:file2@high
+=== a008 maker wards file2 | ac:file2@medium
 pragma solidity ^0.6.0;
 contract Vat { mapping (address => uint) public wards; uint public Line; uint public live; mapping(bytes32=>uint) public spot;
  function rely(address usr) external auth { require(live == 1); wards[usr] = 1; }
@@ -115,7 +115,7 @@ abstract contract AccessControl { struct RoleData { mapping(address account => b
  function _grantRole(bytes32 role, address account) internal virtual returns (bool) { if (!hasRole(role, account)) { _roles[role].hasRole[account] = true; return true; } else { return false; } }
  function _revokeRole(bytes32 role, address account) internal virtual returns (bool) { if (hasRole(role, account)) { _roles[role].hasRole[account] = false; return true; } else { return false; } } }
 
-=== a010 AccessControl open grant and revoke | ac:grantRole@high ac:revokeRole@high
+=== a010 AccessControl open grant and revoke | ac:grantRole@medium ac:revokeRole@medium
 pragma solidity ^0.8.20;
 abstract contract AccessControl { struct RoleData { mapping(address => bool) members; bytes32 adminRole; }
  mapping(bytes32 => RoleData) private _roles;
@@ -139,7 +139,7 @@ abstract contract Ownable2Step is Ownable { address private _pendingOwner;
  function _transferOwnership(address newOwner) internal virtual override { delete _pendingOwner; super._transferOwnership(newOwner); }
  function acceptOwnership() public virtual { address sender = msg.sender; if (pendingOwner() != sender) { revert OwnableUnauthorizedAccount(sender); } _transferOwnership(sender); } }
 
-=== a012 Ownable2Step broken accept | ac:acceptOwnership@high ac:transferOwnership@high
+=== a012 Ownable2Step broken accept | ac:acceptOwnership@medium ac:transferOwnership@medium
 pragma solidity ^0.8.20;
 contract O { address public owner; address public pendingOwner; constructor(){owner=msg.sender;}
  function transferOwnership(address n) external { pendingOwner = n; }
@@ -154,12 +154,12 @@ abstract contract Ownable { error Unauthorized(); bytes32 internal constant _OWN
  function renounceOwnership() public payable virtual onlyOwner { _setOwner(address(0)); }
  modifier onlyOwner() virtual { _checkOwner(); _; } }
 
-=== a014 solady style open setOwner | ac:transferOwnership@high
+=== a014 solady style open setOwner | ac:transferOwnership@medium
 pragma solidity ^0.8.4;
 abstract contract Own { bytes32 internal constant _OWNER_SLOT = 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffff74873927;
  function transferOwnership(address newOwner) public payable { assembly { if iszero(shl(96, newOwner)) { revert(0x1c, 0x04) } sstore(_OWNER_SLOT, newOwner) } } }
 
-=== a015 assembly caller only logged | ac:setOwner@high
+=== a015 assembly caller only logged | ac:setOwner@medium
 pragma solidity ^0.8.4;
 contract Own { bytes32 internal constant SLOT = keccak256("o");
  function setOwner(address newOwner) external { bytes32 s = SLOT; assembly { if iszero(newOwner) { revert(0, 0) } sstore(s, newOwner) mstore(0, caller()) log1(0, 32, 1) } } }
@@ -182,7 +182,7 @@ contract ERC721 { mapping(uint256 => address) private _owners; mapping(address =
  function _mint(address to,uint256 id) internal { _balances[to]+=1; _owners[id]=to; }
  function burn(uint256 tokenId) public virtual { require(_isApprovedOrOwner(msg.sender, tokenId)); delete _owners[tokenId]; } }
 
-=== a017 ERC721 broken | ac:burn@high ac:mint@high ac:transferFrom@high ~ac:approve@medium
+=== a017 ERC721 broken | ac:burn@medium ac:mint@medium ac:transferFrom@medium ~ac:approve@low
 pragma solidity ^0.8.0;
 contract ERC721 { mapping(uint256 => address) private _owners; mapping(address => uint256) private _balances; mapping(uint256 => address) private _tokenApprovals;
  function transferFrom(address from, address to, uint256 tokenId) public { require(_owners[tokenId] == from); _balances[from] -= 1; _balances[to] += 1; _owners[tokenId] = to; }
@@ -207,7 +207,7 @@ contract ERC721 { mapping(uint256 => address) private _owners; mapping(address =
  function burn(uint256 tokenId) public virtual { _update(address(0), tokenId, _msgSender()); }
  function setApprovalForAll(address operator, bool approved) public { _operatorApprovals[_msgSender()][operator] = approved; } }
 
-=== a019 OZ5 burn with zero auth (bug) | ac:burn@high
+=== a019 OZ5 burn with zero auth (bug) | ac:burn@medium
 pragma solidity ^0.8.20;
 contract ERC721 { mapping(uint256 => address) private _owners; mapping(address => uint256) private _balances; mapping(uint256 => address) private _tokenApprovals;
  function _checkAuthorized(address owner, address spender, uint256 tokenId) internal view { if (!(owner == spender || _tokenApprovals[tokenId] == spender)) revert(); }
@@ -224,7 +224,7 @@ contract ERC1155 { mapping(uint256 => mapping(address => uint256)) private _bala
  function safeBatchTransferFrom(address from,address to,uint256[] memory ids,uint256[] memory amounts,bytes memory data) public { address operator = msg.sender; if (from != operator && !isApprovedForAll(from, operator)) revert(); for(uint i;i<ids.length;++i){ _safeTransferFrom(from,to,ids[i],amounts[i],data);} }
  function burn(address account,uint256 id,uint256 value) public { require(account == msg.sender || isApprovedForAll(account, msg.sender), "no"); _balances[id][account]-=value; } }
 
-=== a021 ERC1155 broken | ac:burnBatch@high ac:mint@high
+=== a021 ERC1155 broken | ac:burnBatch@medium ac:mint@medium
 pragma solidity ^0.8.0;
 contract ERC1155 { mapping(uint256 => mapping(address => uint256)) private _balances;
  function mint(address to,uint256 id,uint256 amount,bytes memory data) public { _balances[id][to]+=amount; }
@@ -244,7 +244,7 @@ contract V { mapping(address=>uint256) public balanceOf; mapping(address=>mappin
  function _mint(address to,uint256 a) internal { totalSupply+=a; balanceOf[to]+=a; }
  function _burn(address f,uint256 a) internal { balanceOf[f]-=a; totalSupply-=a; } }
 
-=== a023 ERC4626 redeem without allowance | ac:redeem@high
+=== a023 ERC4626 redeem without allowance | ac:redeem@medium
 pragma solidity >=0.8.0;
 interface IERC20 { function safeTransfer(address a,uint256 c) external;}
 contract V { mapping(address=>uint256) public balanceOf; uint256 public totalSupply; IERC20 public immutable asset; constructor(IERC20 a){asset=a;}
@@ -259,7 +259,7 @@ contract MyVault is ERC4626, Ownable { uint256 public fee; constructor(IERC20 a)
  function deposit(uint256 assets,address receiver) public override returns(uint256){ return super.deposit(assets, receiver); }
  function _withdraw(address caller,address receiver,address owner,uint256 a,uint256 s) internal override { super._withdraw(caller,receiver,owner,a,s); } }
 
-=== a025 OZ unresolved mint open | ~ac:mint@medium
+=== a025 OZ unresolved mint open | ~ac:mint@low
 pragma solidity ^0.8.20;
 import "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
@@ -274,7 +274,7 @@ contract C is UUPSUpgradeable, OwnableUpgradeable { uint256 public x; constructo
  function _authorizeUpgrade(address) internal override onlyOwner {}
  function setX(uint256 v) external onlyOwner { x=v; } }
 
-=== a027 UUPS open + init open | ac:_authorizeUpgrade@high ac:initialize@high
+=== a027 UUPS open + init open | ac:_authorizeUpgrade@medium ac:initialize@medium
 pragma solidity ^0.8.20;
 import "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 contract C is UUPSUpgradeable { address public owner;
@@ -296,7 +296,7 @@ contract Clone { address public owner; bool private initialized; address public 
 pragma solidity ^0.8.0;
 contract Clone { address public owner; function init(address o) external { if (owner != address(0)) revert(); owner = o; } }
 
-=== a031 init flag checked wrong way | ac:initialize@high
+=== a031 init flag checked wrong way | ac:initialize@medium
 pragma solidity ^0.8.0;
 contract Clone { address public owner; bool private initialized;
  function initialize(address _owner) external { require(initialized || _owner != address(0)); initialized = true; owner = _owner; } }
@@ -311,7 +311,7 @@ contract UniswapV2Factory { address public feeTo; address public feeToSetter; ma
  function setFeeTo(address _feeTo) external { require(msg.sender == feeToSetter); feeTo = _feeTo; }
  function setFeeToSetter(address _s) external { require(msg.sender == feeToSetter); feeToSetter = _s; } }
 
-=== a033 V2 factory broken | ac:setFeeTo@high ac:setFeeToSetter@high
+=== a033 V2 factory broken | ac:setFeeTo@medium ac:setFeeToSetter@medium
 pragma solidity =0.5.16;
 contract F { address public feeTo; address public feeToSetter;
  function setFeeTo(address _feeTo) external { require(_feeTo != feeToSetter); feeTo = _feeTo; }
@@ -347,7 +347,7 @@ interface IF { function getPool(address,address,uint24) external view returns(ad
 contract Router { address public immutable factory; struct CD { address payer; address token0; address token1; uint24 fee; } constructor(address f){factory=f;}
  function uniswapV3SwapCallback(int256 a0,int256 a1,bytes calldata data) external { CD memory d = abi.decode(data,(CD)); require(msg.sender == IF(factory).getPool(d.token0,d.token1,d.fee), "bad"); IERC20(d.token0).transferFrom(d.payer, msg.sender, uint256(a0)); } }
 
-=== a037 V3 callback no check | ac:uniswapV3SwapCallback@high
+=== a037 V3 callback no check | ac:uniswapV3SwapCallback@medium
 pragma solidity ^0.8.0;
 interface IERC20 { function transferFrom(address,address,uint256) external; }
 contract Router { struct CD { address payer; address token0; }
@@ -366,7 +366,7 @@ contract Router { address public immutable factory; address public immutable WET
  function swapExactETHForTokens(uint amountOutMin,address[] calldata path,address to,uint deadline) external payable ensure(deadline) { require(path[0]==WETH); IWETH(WETH).deposit{value:msg.value}(); assert(IWETH(WETH).transfer(pairFor(path[0],path[1]),msg.value)); IPair(pairFor(path[0],path[1])).swap(0,amountOutMin,to,new bytes(0)); }
  function removeLiquidityETH(address token,uint liquidity,address to,uint deadline) public ensure(deadline) returns(uint a,uint b){ address pair=pairFor(token,WETH); IPair(pair).transferFrom(msg.sender,pair,liquidity); (a,b)=IPair(pair).burn(address(this)); TransferHelper.safeTransfer(token,to,a); IWETH(WETH).withdraw(b); TransferHelper.safeTransferETH(to,b); } }
 
-=== a039 router pulls from arbitrary | ac:pull@high
+=== a039 router pulls from arbitrary | ac:pull@medium
 pragma solidity ^0.8.0;
 interface IERC20 { function transferFrom(address,address,uint256) external returns(bool); }
 contract R { function pull(IERC20 token,address from,address to,uint256 a) external { token.transferFrom(from,to,a); } }
@@ -382,7 +382,7 @@ contract C { address public admin; address public pendingAdmin; uint public clos
  function _setMintPaused(bool state) public returns(bool){ require(msg.sender==pauseGuardian||msg.sender==admin); require(msg.sender==admin||state==true); mintPaused=state; return state; }
  function _become() public { require(adminOrInitializing()); closeFactor=1; } }
 
-=== a041 Compound ignored fail | ac:_setPrice@high
+=== a041 Compound ignored fail | ac:_setPrice@medium
 pragma solidity ^0.5.16;
 contract C { address public admin; mapping(address=>uint) public prices; function fail() internal returns(uint){ return 1; }
  function _setPrice(address t,uint p) public returns(uint){ if(msg.sender!=admin){ fail(); } prices[t]=p; return 0; } }
@@ -401,7 +401,7 @@ contract CToken { mapping(address=>uint) accountTokens; mapping(address=>uint) p
  function repayFresh(address payer,address borrower,uint a) internal { underlying.transferFrom(payer,address(this),a); borrows[borrower]-=a; totalBorrows-=a; }
  function liquidateBorrow(address borrower,uint repay) external nonReentrant { repayFresh(msg.sender,borrower,repay); uint seize=repay*108/100; accountTokens[borrower]-=seize; accountTokens[msg.sender]+=seize; } }
 
-=== a043 lending on behalf bug | ac:borrowFor@high ac:withdrawFor@high
+=== a043 lending on behalf bug | ac:borrowFor@medium ac:withdrawFor@medium
 pragma solidity ^0.8.0;
 interface IERC20 { function transfer(address,uint256) external returns(bool); }
 contract L { mapping(address=>uint) public deposits; mapping(address=>uint) public debt; IERC20 token;
@@ -431,7 +431,7 @@ contract Pool { mapping(address=>mapping(address=>uint256)) public scaled; mappi
  function flashLoan(IFlash receiver,address token,uint256 amount,bytes calldata data) external returns(bool){ uint256 f=amount*fee/10000; IERC20(token).transfer(address(receiver),amount); require(receiver.onFlashLoan(msg.sender,token,amount,f,data)==keccak256("ERC3156FlashBorrower.onFlashLoan")); IERC20(token).transferFrom(address(receiver),address(this),amount+f); return true; }
  function flashLoan2(IFlash receiver,address token,uint256 amount,bytes calldata data) external { uint256 before=IERC20(token).balanceOf(address(this)); IERC20(token).transfer(address(receiver),amount); receiver.onFlashLoan(msg.sender,token,amount,0,data); require(IERC20(token).balanceOf(address(this))>=before+amount*fee/10000,"repay"); } }
 
-=== a046 flash receiver executeOperation unguarded | ac:executeOperation@high
+=== a046 flash receiver executeOperation unguarded | ac:executeOperation@medium
 pragma solidity ^0.8.10;
 interface IERC20 { function transfer(address,uint256) external returns(bool); }
 contract R { function executeOperation(address asset,uint256 amount,uint256 premium,address initiator,bytes calldata params) external returns(bool){ (address to,uint256 a)=abi.decode(params,(address,uint256)); IERC20(asset).transfer(to,a); return true; } }
@@ -454,7 +454,7 @@ contract SR { IERC20 public rewardsToken; IERC20 public stakingToken; uint256 pu
  function notifyRewardAmount(uint256 reward) external onlyRewardsDistribution updateReward(address(0)){ rewardRate=reward/1000; lastUpdateTime=block.timestamp; periodFinish=block.timestamp+1000; }
  function recoverERC20(address t,uint256 a) external onlyOwner { require(t!=address(stakingToken)); IERC20(t).safeTransfer(owner,a); } }
 
-=== a048 Staking broken | ac:getRewardFor@high ac:notifyRewardAmount@high ac:recoverERC20@high
+=== a048 Staking broken | ac:getRewardFor@medium ac:notifyRewardAmount@medium ac:recoverERC20@medium
 pragma solidity ^0.8.0;
 interface IERC20 { function safeTransfer(address,uint256) external;}
 contract SR { IERC20 public rewardsToken; uint256 public rewardRate; mapping(address=>uint256) public rewards; address owner;
@@ -481,7 +481,7 @@ contract MasterChef is Ownable { struct UserInfo { uint256 amount; uint256 rewar
  function migrate(uint256 _pid) public { require(address(migrator)!=address(0)); PoolInfo storage pool=poolInfo[_pid]; IERC20 lp=pool.lpToken; uint256 bal=lp.balanceOf(address(this)); lp.approve(address(migrator),bal); IERC20 n=migrator.migrate(lp); require(bal==n.balanceOf(address(this))); pool.lpToken=n; }
  function dev(address _devaddr) public { require(msg.sender==devaddr,"dev: wut?"); devaddr=_devaddr; } }
 
-=== a050 MasterChef broken | ac:dev@high ac:setMigrator@high ~ac:add@medium ~ac:set@medium
+=== a050 MasterChef broken | ac:dev@medium ac:setMigrator@medium ~ac:add@low ~ac:set@low
 pragma solidity 0.6.12;
 contract MC { struct PoolInfo { address lp; uint256 allocPoint; } PoolInfo[] public poolInfo; address public devaddr; uint256 public totalAllocPoint; address public migrator;
  function add(uint256 a,address lp) public { totalAllocPoint=totalAllocPoint+a; poolInfo.push(PoolInfo({lp:lp,allocPoint:a})); }
@@ -496,7 +496,7 @@ contract NFT { mapping(uint256=>address) owners; mapping(uint256=>address) appro
  function approve(address to, uint256 id) public { _approve(to, id, msg.sender, true); }
  function _approve(address to, uint256 id, address auth, bool emitEvent) internal { if (emitEvent || auth != address(0)) { address owner = owners[id]; if (auth != address(0) && owner != auth && !ops[owner][auth]) revert(); } approvals[id] = to; } }
 
-=== a052 approve: caller-not-zero test alone checks nothing | ~ac:approve@medium
+=== a052 approve: caller-not-zero test alone checks nothing | ~ac:approve@low
 pragma solidity ^0.8.20;
 contract NFT { mapping(uint256=>address) owners; mapping(uint256=>address) approvals;
  function approve(address to, uint256 id) public { _approve(to, id, msg.sender, true); }
