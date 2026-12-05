@@ -5,12 +5,21 @@
 	"findings": 27,
 	"agreed": 21,
 	"totals": {
-		"published": { "actionable": 0, "intentional": 20, "wrong": 7 },
-		"second": { "actionable": 0, "intentional": 20, "wrong": 7 }
+		"published": {
+			"actionable": 0,
+			"intentional": 20,
+			"wrong": 7
+		},
+		"second": {
+			"actionable": 0,
+			"intentional": 20,
+			"wrong": 7
+		}
 	},
 	"disagreements": [
 		{
 			"corpus": "uniswap-v3-core",
+			"rule": "missing-access-control",
 			"contract": "UniswapV3Pool",
 			"function": "flash",
 			"published": "wrong",
@@ -18,6 +27,7 @@
 		},
 		{
 			"corpus": "uniswap-v4-core",
+			"rule": "missing-access-control",
 			"contract": "PoolManager",
 			"function": "take",
 			"published": "wrong",
@@ -25,6 +35,7 @@
 		},
 		{
 			"corpus": "uniswap-v4-core",
+			"rule": "missing-access-control",
 			"contract": "PoolManager",
 			"function": "mint",
 			"published": "wrong",
@@ -32,6 +43,7 @@
 		},
 		{
 			"corpus": "uniswap-v4-core",
+			"rule": "missing-access-control",
 			"contract": "PoolManager",
 			"function": "modifyLiquidity",
 			"published": "intentional",
@@ -39,6 +51,7 @@
 		},
 		{
 			"corpus": "uniswap-v4-core",
+			"rule": "missing-access-control",
 			"contract": "PoolManager",
 			"function": "swap",
 			"published": "intentional",
@@ -46,6 +59,7 @@
 		},
 		{
 			"corpus": "uniswap-v4-core",
+			"rule": "missing-access-control",
 			"contract": "PoolManager",
 			"function": "donate",
 			"published": "intentional",

@@ -399,11 +399,11 @@ function secondLabellingSection(second) {
 		"",
 		`Neither labelling has an actionable finding, so the publish criterion below gives the same result with either. They differ on ${second.disagreements.length} findings:`,
 		"",
-		"| Corpus | Function | Published label | Second label |",
-		"| --- | --- | --- | --- |",
+		"| Corpus | Rule | Function | Published label | Second label |",
+		"| --- | --- | --- | --- | --- |",
 		...second.disagreements.map(
 			(item) =>
-				`| ${item.corpus} | ${code(`${item.contract}.${item.function}`)} | ${item.published} | ${item.second} |`,
+				`| ${item.corpus} | ${code(item.rule)} | ${code(`${item.contract}.${item.function}`)} | ${item.published} | ${item.second} |`,
 		),
 		"",
 		"The published labels were not changed.",
