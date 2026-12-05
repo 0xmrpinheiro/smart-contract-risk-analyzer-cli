@@ -396,6 +396,15 @@ minutes. Code that is nested about
 a thousand levels deep may take many minutes or not be analyzed at all, and the output
 says so. A file must be UTF-8; other encodings may not parse.
 
+## Roadmap
+
+Planned work is tracked as issues in the
+[v0.2.0 milestone](https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli/milestone/1):
+an npm package, fixes for the known `gap` cases, recognizing more access checks in
+`missing-access-control`, and reporting open payouts and unbalanced payments.
+To report a false positive or a missed problem, or to suggest something else,
+[open an issue](https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli/issues/new).
+
 ## Development
 
 ```sh
