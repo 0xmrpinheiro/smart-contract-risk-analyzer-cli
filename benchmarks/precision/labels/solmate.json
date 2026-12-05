@@ -1,0 +1,9 @@
+{
+	"corpus": "solmate",
+	"sha": "89365b880c4f3c786bdd453d4b8e8fe410344a69",
+	"set": "tuning",
+	"note": "Labels say whether a finding of scra is useful to a reviewer. No label is a claim that the named project has a vulnerability.",
+	"sampleSeed": "scra-precision-v1",
+	"findings": [],
+	"resolved": []
+}
