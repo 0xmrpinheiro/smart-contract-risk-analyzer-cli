@@ -8,7 +8,7 @@
 			"date": "2026-12-05",
 			"commit": "ee07f9aef10cd444baddfaf8ec8be6b6f76f66a5",
 			"change": "Two rule fixes from a code review, with small made-up contracts as tests, not from held-out findings. A caller check in a loop body no longer covers the body when break, continue or return can leave the body before the check (this had hidden true missing-access-control findings). Before Solidity 0.5, var x = s[k] now points into storage only for a struct, array or mapping, not for a contract-type value (this had given a new false positive).",
-			"heldOut": "analyze and check on all five corpora at this commit give the same findings as at the freeze (same keys, lines, severities and messages), so every held-out number is unchanged."
+			"heldOut": "Running analyze and check on all five corpora at this commit gives the same findings as at the freeze (same keys, lines, severities and messages), so every held-out number is unchanged."
 		}
 	]
 }

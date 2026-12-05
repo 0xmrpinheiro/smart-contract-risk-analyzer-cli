@@ -389,7 +389,7 @@ function secondLabellingSection(second) {
 		return "Not done yet."
 	}
 	return [
-		`${second.method} The two labellings agree on ${second.agreed} of ${second.findings} findings. Actionable: ${second.actionable.published} in the published labels, ${second.actionable.second} in the second labelling, so the publish criterion below gives the same result with either. ${second.disagreementKind} The findings where they differ:`,
+		`${second.method} The two labellings agree on ${second.agreed} of ${second.findings} findings. Actionable: ${second.actionable.published} in the published labels, ${second.actionable.second} in the second labelling, so the publish criterion below gives the same result with either. They differ on ${second.disagreements.length} findings. ${second.disagreementKind}`,
 		"",
 		...second.disagreements.map(
 			(item) => `- ${item.corpus}: ${code(`${item.contract}.${item.function}`)}`,
@@ -440,7 +440,7 @@ reviewed. A label only says whether a \`scra\` finding would help a reviewer of 
 - Tool: \`scra\` ${tool.version}, commit ${code(tool.commit)}
 - Rules frozen at commit ${code(freeze?.toolCommit ?? "not frozen yet")}${freeze?.frozenOn ? ` on ${freeze.frozenOn}` : ""}
 - Held-out set labelled once, after the freeze${freeze?.heldOutLabelledOn ? `, on ${freeze.heldOutLabelledOn}` : ""}
-- Rule changes after the freeze: ${freeze?.afterFreeze?.length ?? 0} (see [Changes after the freeze](#changes-after-the-freeze))
+- Rule changes after the freeze: ${freeze?.afterFreeze?.length ?? 0} commit(s) (see [Changes after the freeze](#changes-after-the-freeze))
 - Generated on ${date}
 
 ## Headline: held-out set

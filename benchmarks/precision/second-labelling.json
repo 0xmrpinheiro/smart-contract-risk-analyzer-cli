@@ -16,5 +16,5 @@
 		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "take" },
 		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "mint" }
 	],
-	"disagreementKind": "In all six, one labeller said intentional and the other said wrong."
+	"disagreementKind": "In each of them, one labeller said intentional and the other said wrong:"
 }
