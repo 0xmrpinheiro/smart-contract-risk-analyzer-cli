@@ -390,3 +390,24 @@ contract R { uint pastBlockTime; function roulette() external payable { require(
 pragma solidity ^0.8.0;
 contract R { uint public lotteryId; uint public raffleCloseBlock; mapping(uint=>uint) winnerAnnouncedAt; uint seedRoundDeadline; function open() external { lotteryId++; raffleCloseBlock=block.number+100; seedRoundDeadline=block.timestamp+7 days; winnerAnnouncedAt[lotteryId]=block.timestamp; } }
 
+
+=== re-var1 0.4 var points into storage like a storage local | ac:Collect@high re:Collect@high
+pragma solidity ^0.4.25;
+contract B { struct Holder { uint balance; } mapping (address => Holder) public Acc;
+ function Collect(uint _am) public { var acc = Acc[msg.sender]; require(acc.balance >= _am); if (msg.sender.call.value(_am)()) { acc.balance -= _am; } } }
+
+=== re-var2 0.4 var copies a number, so writing it later changes nothing stored |
+pragma solidity ^0.4.25;
+contract B { mapping (address => uint) public balances;
+ function withdraw() public { var amount = balances[msg.sender]; require(msg.sender.call.value(amount)()); amount = 0; } }
+
+=== re-var3 0.4 var copies a contract address, so writing it later changes nothing stored | ac:f@high
+pragma solidity ^0.4.25;
+contract Token { function mint(address, uint) public; }
+contract Reg { mapping(address => Token) public tokens; mapping(address => uint) public bal;
+ function f(uint amount) public { var t = tokens[msg.sender]; require(bal[msg.sender] >= amount); if (msg.sender.call.value(amount)()) { t = Token(0); } } }
+
+=== re-var4 0.4 var points into storage for a struct in an array | re:claim@high
+pragma solidity ^0.4.25;
+contract L { struct Bet { address who; uint amount; } Bet[] bets;
+ function claim(uint i) public { var b = bets[i]; require(b.who == msg.sender); require(msg.sender.call.value(b.amount)()); b.amount = 0; } }

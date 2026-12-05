@@ -1,0 +1,71 @@
+{
+	"note": "Pinned corpora for the precision benchmark. Only git clone of these public repositories; nothing from them is built, installed or committed. Exclude entries are folders relative to the clone.",
+	"sampleSeed": "scra-precision-v1",
+	"precision": [
+		{
+			"id": "openzeppelin-contracts",
+			"set": "tuning",
+			"name": "OpenZeppelin Contracts",
+			"url": "https://github.com/OpenZeppelin/openzeppelin-contracts.git",
+			"tag": "v5.7.0",
+			"sha": "cab19933c33c2ad1d4c7a84864a3601dddfd16f3",
+			"submodules": false,
+			"target": "contracts",
+			"exclude": ["contracts/mocks", "contracts/vendor"]
+		},
+		{
+			"id": "solmate",
+			"set": "tuning",
+			"name": "Solmate",
+			"url": "https://github.com/transmissions11/solmate.git",
+			"tag": null,
+			"sha": "89365b880c4f3c786bdd453d4b8e8fe410344a69",
+			"submodules": true,
+			"target": "src",
+			"exclude": ["src/test"]
+		},
+		{
+			"id": "uniswap-v3-core",
+			"set": "held-out",
+			"name": "Uniswap v3-core",
+			"url": "https://github.com/Uniswap/v3-core.git",
+			"tag": "v1.0.0",
+			"sha": "e3589b192d0be27e100cd0daaf6c97204fdb1899",
+			"submodules": false,
+			"target": "contracts",
+			"exclude": ["contracts/test"]
+		},
+		{
+			"id": "safe-smart-account",
+			"set": "held-out",
+			"name": "Safe smart account",
+			"url": "https://github.com/safe-global/safe-smart-account.git",
+			"tag": "v1.4.1",
+			"sha": "bf943f80fec5ac647159d26161446ac5d716a294",
+			"submodules": false,
+			"target": "contracts",
+			"exclude": ["contracts/test", "contracts/examples"]
+		},
+		{
+			"id": "uniswap-v4-core",
+			"set": "held-out",
+			"name": "Uniswap v4-core (Foundry project with lib/ submodules)",
+			"url": "https://github.com/Uniswap/v4-core.git",
+			"tag": "v4.0.0",
+			"sha": "e50237c43811bd9b526eff40f26772152a42daba",
+			"submodules": true,
+			"target": ".",
+			"exclude": ["src/test"]
+		}
+	],
+	"recall": {
+		"id": "smartbugs-curated",
+		"name": "SmartBugs Curated",
+		"url": "https://github.com/smartbugs/smartbugs-curated.git",
+		"tag": null,
+		"sha": "230e649123477eff332742a59a1c7cc6dc286cab",
+		"submodules": false,
+		"target": "dataset",
+		"exclude": []
+	}
+}

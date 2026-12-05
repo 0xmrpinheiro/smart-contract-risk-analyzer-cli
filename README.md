@@ -48,6 +48,17 @@ does not prove that the code is free of bugs.
 - It can report code that is fine (false positives) and miss real problems. See
   [Known limits](#known-limits).
 
+## Measured on public code
+
+On three well-reviewed projects that were not used to tune the rules (Uniswap v3-core,
+Safe smart account 1.4.1 and Uniswap v4-core, 5,704 lines of code), `scra` reported 27
+findings, 4.7 per 1,000 lines. None was labelled actionable: 20 point at deliberate designs,
+such as the delegatecall of a proxy, and 7 are wrong. 99 of the 111 files had no finding.
+[docs/precision.md](docs/precision.md) has the method, every label with its reason, recall on
+SmartBugs Curated and a comparison with Solhint. No label is a claim that these projects have
+a vulnerability. A separate workflow runs the benchmark every week and on pull requests. It
+only reports: it is not part of `all checks passed`, so it does not block a merge.
+
 ## Install from source
 
 There is no npm package yet. Build it from source. You need git and Node.js 22 (22.12 or

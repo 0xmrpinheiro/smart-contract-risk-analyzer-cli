@@ -14,6 +14,8 @@ export interface ContractModel {
 	findFreeFunction(name: string, argumentCount: number): FunctionMetadata | undefined
 	/** The first value of an enum, which is also what unset entries hold. */
 	firstOfEnum(name: string): string | undefined
+	/** Whether a type name stands for a struct, not a contract, enum or value type. */
+	isStruct(name: string): boolean
 	/** Libraries whose functions can be called on values. */
 	usedLibraries: string[]
 }
@@ -211,6 +213,20 @@ export function buildContractModels(parsedFiles: ParsedSource[]): ContractModels
 					inside ?? (file && lookup(file, name, (source) => findEnum(source.ast.children, name)))
 				)
 			},
+			isStruct(name) {
+				const file = owner.get(contract)
+				const [first, ...rest] = name.split(".")
+				if (rest.length === 1) {
+					const holder = file && resolveBase(first, file)
+					if (holder && findStruct(holder.node.subNodes, rest[0])) {
+						return true
+					}
+				}
+				return Boolean(
+					lineage.some(({ node }) => findStruct(node.subNodes, name)) ||
+						(file && lookup(file, name, (source) => findStruct(source.ast.children, name))),
+				)
+			},
 			usedLibraries: [
 				...new Set([
 					...lineage.flatMap((item) => item.usedLibraries),
@@ -228,6 +244,12 @@ function findEnum(nodes: unknown[], name: string): string | undefined {
 		(node) => node.type === "EnumDefinition" && node.name === name,
 	)
 	return found?.type === "EnumDefinition" ? found.members[0]?.name : undefined
+}
+
+function findStruct(nodes: unknown[], name: string): true | undefined {
+	return (nodes as ASTNode[]).some((node) => node.type === "StructDefinition" && node.name === name)
+		? true
+		: undefined
 }
 
 /** Merges base orders so that every contract comes before its own bases (C3). */

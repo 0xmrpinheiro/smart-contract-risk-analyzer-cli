@@ -7,6 +7,15 @@ been released yet: there is no git tag and no npm package. `package.json` says `
 
 ### Added
 
+- A precision benchmark in `benchmarks/precision` and its results in `docs/precision.md`. It
+  clones pinned public projects, runs the CLI on them and joins each finding to a hand-written
+  label (actionable, intentional or wrong). OpenZeppelin Contracts and Solmate were used to tune
+  the rules; Uniswap v3-core, Safe smart account and Uniswap v4-core were labelled once after the
+  rules were frozen. It also measures recall on SmartBugs Curated, removes owner and role checks
+  to see whether `missing-access-control` notices, and compares with Solhint's security rules.
+  A separate workflow runs it every week and on pull requests. It only reports: its own run
+  fails when a finding has no label, a labelled finding changed or is gone, or the number of
+  wrong findings rises, but it is not part of `all checks passed`, so it does not block a merge.
 - SARIF 2.1.0 output for GitHub code scanning: `--sarif <path>` writes a file and
   `--format sarif` writes to stdout. Each rule has its summary, suggested fix, a link to
   its rule page and a `security-severity`. A finding whose severity differs from the
@@ -30,6 +39,17 @@ been released yet: there is no git tag and no npm package. `package.json` says `
 
 ### Changed
 
+- `missing-access-control` no longer reports two kinds of checked functions that it reported
+  before. A check of the caller inside a loop body now covers what that body does, as in
+  `for (..) { _burn(id, msg.sender); token.transfer(to, id); }`, unless `break`, `continue`
+  or `return` in the body can leave it without the check. Then the body is still reported,
+  also when the check comes first (a known false positive). A test that the caller is not
+  zero no longer hides the rest of a condition, as in OpenZeppelin's
+  `auth != address(0) && owner != auth && ..`. Both were found by the precision benchmark.
+- Before Solidity 0.5, `var x = s[k]` made `x` point into storage when `s[k]` is a struct,
+  array or mapping, and a copy for other values, such as a contract. The rules now read it that
+  way, so `external-call-before-state-update` reports a write through such a `var` after a
+  low-level call.
 - The tests use three new development tools, `ajv`, `ajv-draft-04` and `ajv-formats`, to
   check the SARIF output. `pnpm audit` still reports no known advisories.
 - `--version` prints the version from `package.json`. Before, it was a copy in the code.

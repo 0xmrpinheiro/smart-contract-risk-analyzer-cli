@@ -105,6 +105,27 @@ const LIST_WRITE_RE = /^(add|remove|set|push|grant|revoke)$/
 
 type Stop = "revert" | "return" | undefined
 
+const LOOPS = new Set(["ForStatement", "WhileStatement", "DoWhileStatement"])
+
+/**
+ * Whether code can leave a loop body or try block before its end without reverting:
+ * `return` anywhere, `break` or `continue` outside a nested loop, or assembly
+ * `return` or `stop`.
+ */
+function canLeaveEarly(parts: unknown[]): boolean {
+	let found = false
+	walkAst(parts, ({ node, ancestors }) => {
+		if (node.type === "ReturnStatement") {
+			found = true
+		} else if (node.type === "BreakStatement" || node.type === "ContinueStatement") {
+			found ||= !ancestors.some((ancestor) => LOOPS.has(ancestor.type))
+		} else if (node.type === "AssemblyCall") {
+			found ||= node.functionName === "return" || node.functionName === "stop"
+		}
+	})
+	return found
+}
+
 function newEffects(): Effects {
 	return {
 		guarded: false,
@@ -421,7 +442,9 @@ class EffectWalker {
 	private maybe(parts: unknown[]): void {
 		const scope = this.scope.branch([])
 		const entry = new Map(scope.locals)
-		const walker = this.fork(scope, this.effects)
+		const { callerPays, knowsCaller, passesCaller } = this.effects
+		const effects = { ...newEffects(), callerPays, knowsCaller, passesCaller }
+		const walker = this.fork(scope, effects)
 
 		for (const part of parts) {
 			if (part) {
@@ -429,7 +452,14 @@ class EffectWalker {
 			}
 		}
 
-		this.effects.possiblyGuarded ||= Boolean(walker.collected?.guarded)
+		// A check that runs each time the body runs undoes the whole call when it fails, so it
+		// covers what the body does: `for (..) { _burn(id, msg.sender); token.transfer(to, id); }`.
+		// Not when `break`, `continue` or `return` can leave the body before the check.
+		const guarded = Boolean(walker.collected?.guarded) && !canLeaveEarly(parts)
+		if (!guarded) {
+			append(this.effects, effects)
+		}
+		this.effects.possiblyGuarded ||= guarded
 		this.scope.join(scope, entry)
 	}
 

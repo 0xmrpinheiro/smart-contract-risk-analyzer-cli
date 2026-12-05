@@ -1,0 +1,69 @@
+{
+	"note": "A second, independent labelling of the held-out findings. The published labels in labels/ were not changed.",
+	"labelledOn": "2026-12-05",
+	"method": "A second labeller labelled the 27 held-out findings blind: from the rule, path, contract, function, line and severity, without the published labels or reasons.",
+	"findings": 27,
+	"agreed": 21,
+	"totals": {
+		"published": {
+			"actionable": 0,
+			"intentional": 20,
+			"wrong": 7
+		},
+		"second": {
+			"actionable": 0,
+			"intentional": 20,
+			"wrong": 7
+		}
+	},
+	"disagreements": [
+		{
+			"corpus": "uniswap-v3-core",
+			"rule": "missing-access-control",
+			"contract": "UniswapV3Pool",
+			"function": "flash",
+			"published": "wrong",
+			"second": "intentional"
+		},
+		{
+			"corpus": "uniswap-v4-core",
+			"rule": "missing-access-control",
+			"contract": "PoolManager",
+			"function": "take",
+			"published": "wrong",
+			"second": "intentional"
+		},
+		{
+			"corpus": "uniswap-v4-core",
+			"rule": "missing-access-control",
+			"contract": "PoolManager",
+			"function": "mint",
+			"published": "wrong",
+			"second": "intentional"
+		},
+		{
+			"corpus": "uniswap-v4-core",
+			"rule": "missing-access-control",
+			"contract": "PoolManager",
+			"function": "modifyLiquidity",
+			"published": "intentional",
+			"second": "wrong"
+		},
+		{
+			"corpus": "uniswap-v4-core",
+			"rule": "missing-access-control",
+			"contract": "PoolManager",
+			"function": "swap",
+			"published": "intentional",
+			"second": "wrong"
+		},
+		{
+			"corpus": "uniswap-v4-core",
+			"rule": "missing-access-control",
+			"contract": "PoolManager",
+			"function": "donate",
+			"published": "intentional",
+			"second": "wrong"
+		}
+	]
+}

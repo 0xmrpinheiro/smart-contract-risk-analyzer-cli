@@ -7,6 +7,8 @@ look at them before code review. It is a first pass before review, not an audit.
   The sample is from a bundled test project, not a live deployment.
 - [Sample text report](examples/plain-report.txt) and [sample JSON](examples/plain-report.json).
 - [Source code, install steps and limits](https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli)
+- [Precision benchmark](precision.md): how many findings were useful on well-reviewed public
+  code, recall on known-vulnerable code, and a comparison with Solhint.
 
 ## Rules
 

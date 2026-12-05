@@ -75,6 +75,12 @@ const SIGNER_CALL_RE = /^_*(ecrecover|recover|tryRecover|recoverSigner)/
 
 let nextId = 0
 
+/** `var x = ..` and `var (a, b) = ..`, which Solidity allowed before 0.5. */
+function isLegacyVar(declaration: ASTNode & { type: "VariableDeclaration" }): boolean {
+	const type = declaration.typeName
+	return !type || (type.type === "ElementaryTypeName" && type.name === "var")
+}
+
 export function isAccount(origin: Origin): boolean {
 	return origin.kind === "caller" || Boolean(origin.isSigner)
 }
@@ -205,16 +211,43 @@ export class Scope {
 					id: `${value.origin.madeOf?.[0] ?? "data"}.${nextId}`,
 				}
 			}
+			const isPointer =
+				declaration.storageLocation === "storage" ||
+				(isLegacyVar(declaration) && value.node !== undefined && this.holdsReference(value.node))
 			this.locals.set(declaration.name, {
 				origin: value.origin,
 				initial: value.node,
 				startsEmpty: !initial,
-				slot:
-					declaration.storageLocation === "storage"
-						? ((value.node && this.slotOf(value.node)) ?? { variable: "", keys: [] })
-						: undefined,
+				slot: isPointer
+					? ((value.node && this.slotOf(value.node)) ?? { variable: "", keys: [] })
+					: undefined,
 			})
 		})
+	}
+
+	/**
+	 * Whether a stored value is a struct, array or mapping. Before Solidity 0.5, `var x = s[k]`
+	 * made x point into storage for these, and copied other values, such as a contract address.
+	 */
+	private holdsReference(node: ASTNode): boolean {
+		const slot = this.slotOf(unwrapParens(node))
+		let type = slot?.variable ? this.model?.stateVariables.get(slot.variable)?.typeName : undefined
+		if (!slot || !type || slot.member) {
+			return false
+		}
+		for (const _ of slot.keys) {
+			if (type.type === "Mapping") {
+				type = type.valueType as ASTNode
+			} else if (type.type === "ArrayTypeName") {
+				type = type.baseTypeName as ASTNode
+			} else {
+				return false
+			}
+		}
+		if (type.type === "UserDefinedTypeName") {
+			return this.model?.isStruct(type.namePath) ?? false
+		}
+		return type.type === "Mapping" || type.type === "ArrayTypeName"
 	}
 
 	/** The values given to the parts of `(a, b) = ..`. */

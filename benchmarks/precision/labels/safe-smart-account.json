@@ -1,0 +1,130 @@
+{
+	"corpus": "safe-smart-account",
+	"sha": "bf943f80fec5ac647159d26161446ac5d716a294",
+	"set": "held-out",
+	"note": "Labels say whether a finding of scra is useful to a reviewer. No label is a claim that the named project has a vulnerability.",
+	"sampleSeed": "scra-precision-v1",
+	"findings": [
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/accessors/SimulateTxAccessor.sol",
+			"contract": "SimulateTxAccessor",
+			"function": "simulate",
+			"ordinal": 1,
+			"line": 42,
+			"severity": "high",
+			"message": "Function SimulateTxAccessor.simulate makes a low-level call to an address that is not fixed, and no access check was found.",
+			"label": "intentional",
+			"reason": "onlyDelegateCall: meant to run inside a Safe through simulateAndRevert, which always reverts."
+		},
+		{
+			"rule": "delegatecall-usage",
+			"path": "contracts/base/Executor.sol",
+			"contract": "Executor",
+			"function": "execute",
+			"ordinal": 1,
+			"line": 31,
+			"severity": "high",
+			"message": "Function Executor.execute uses delegatecall, which can expose storage and execution-context risk.",
+			"label": "intentional",
+			"reason": "Internal executor for owner-approved Safe transactions; the DelegateCall operation is a documented Safe feature."
+		},
+		{
+			"rule": "unbounded-storage-loop",
+			"path": "contracts/base/OwnerManager.sol",
+			"contract": "OwnerManager",
+			"function": "getOwners",
+			"ordinal": 1,
+			"line": 154,
+			"severity": "low",
+			"message": "Function OwnerManager.getOwners contains a loop whose end depends on stored state.",
+			"label": "intentional",
+			"reason": "View function over the owner list, which only owners can grow."
+		},
+		{
+			"rule": "delegatecall-usage",
+			"path": "contracts/common/StorageAccessible.sol",
+			"contract": "StorageAccessible",
+			"function": "simulateAndRevert",
+			"ordinal": 1,
+			"line": 43,
+			"severity": "critical",
+			"message": "Function StorageAccessible.simulateAndRevert uses delegatecall, which can expose storage and execution-context risk.",
+			"label": "intentional",
+			"reason": "Anyone can delegatecall any code, but the assembly always ends in revert, so no state change stays."
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/libraries/MultiSend.sol",
+			"contract": "MultiSend",
+			"function": "multiSend",
+			"ordinal": 1,
+			"line": 30,
+			"severity": "high",
+			"message": "Function MultiSend.multiSend makes a low-level call to an address that is not fixed, and no access check was found.",
+			"label": "intentional",
+			"reason": "A batch helper that reverts unless called by delegatecall; the calling Safe decides who may use it."
+		},
+		{
+			"rule": "delegatecall-usage",
+			"path": "contracts/libraries/MultiSend.sol",
+			"contract": "MultiSend",
+			"function": "multiSend",
+			"ordinal": 1,
+			"line": 60,
+			"severity": "high",
+			"message": "Function MultiSend.multiSend uses delegatecall, which can expose storage and execution-context risk.",
+			"label": "intentional",
+			"reason": "Batched delegatecall is the documented purpose of MultiSend, used by delegatecall from a Safe."
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/libraries/MultiSendCallOnly.sol",
+			"contract": "MultiSendCallOnly",
+			"function": "multiSend",
+			"ordinal": 1,
+			"line": 25,
+			"severity": "high",
+			"message": "Function MultiSendCallOnly.multiSend makes a low-level call to an address that is not fixed, and no access check was found.",
+			"label": "intentional",
+			"reason": "A stateless batch helper that holds no funds; it is meant to be delegatecalled by a Safe, which checks owners."
+		},
+		{
+			"rule": "delegatecall-usage",
+			"path": "contracts/proxies/SafeProxy.sol",
+			"contract": "SafeProxy",
+			"function": "fallback",
+			"ordinal": 1,
+			"line": 42,
+			"severity": "high",
+			"message": "Function SafeProxy.fallback uses delegatecall, which can expose storage and execution-context risk.",
+			"label": "intentional",
+			"reason": "Proxy fallback: delegatecall to the singleton is the purpose of the contract."
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/Safe.sol",
+			"contract": "Safe",
+			"function": "execTransaction",
+			"ordinal": 1,
+			"line": 139,
+			"severity": "high",
+			"message": "Function Safe.execTransaction makes a low-level call to an address that is not fixed, and no access check was found.",
+			"label": "wrong",
+			"reason": "checkSignatures(txHash, ..) requires threshold signatures of the owners before the call."
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/SafeL2.sol",
+			"contract": "SafeL2",
+			"function": "execTransaction",
+			"ordinal": 1,
+			"line": 32,
+			"severity": "high",
+			"message": "Function SafeL2.execTransaction makes a low-level call to an address that is not fixed, and no access check was found.",
+			"label": "wrong",
+			"reason": "Calls Safe.execTransaction, which requires threshold owner signatures through checkSignatures."
+		}
+	],
+	"resolved": []
+}
