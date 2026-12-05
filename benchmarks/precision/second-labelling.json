@@ -1,0 +1,20 @@
+{
+	"note": "A second, independent labelling of the held-out findings. The published labels in labels/ were not changed.",
+	"labelledOn": "2026-12-05",
+	"method": "A second labeller labelled the 27 held-out findings blind: from the rule, path, contract, function, line and severity, without the published labels or reasons.",
+	"findings": 27,
+	"agreed": 21,
+	"actionable": {
+		"published": 0,
+		"second": 0
+	},
+	"disagreements": [
+		{ "corpus": "uniswap-v3-core", "contract": "UniswapV3Pool", "function": "flash" },
+		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "modifyLiquidity" },
+		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "swap" },
+		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "donate" },
+		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "take" },
+		{ "corpus": "uniswap-v4-core", "contract": "PoolManager", "function": "mint" }
+	],
+	"disagreementKind": "In all six, one labeller said intentional and the other said wrong."
+}

@@ -1,8 +1,9 @@
 name: Precision benchmark
 
 # Clones the pinned public projects in benchmarks/precision/corpora.json, runs the built CLI on
-# them, and fails when a finding has no label or the number of findings labelled wrong rises.
-# A run takes a few minutes, so it also runs on pull requests.
+# them, and fails when a finding has no label, a labelled finding changed or is gone, or the
+# number of findings labelled wrong rises. A run takes a few minutes, so it also runs on pull
+# requests. It only reports: ci.yml's "all checks passed" job does not need it.
 
 on:
   pull_request:
@@ -34,5 +35,5 @@ jobs:
       - run: pnpm build
       - name: Clone the pinned projects and run scra on them
         run: node benchmarks/precision/run.mjs analyze --work "$RUNNER_TEMP/scra-bench"
-      - name: Fail when a finding has no label or the wrong count rose
+      - name: Fail when the labels do not match the findings or the wrong count rose
         run: node benchmarks/precision/run.mjs check --work "$RUNNER_TEMP/scra-bench"

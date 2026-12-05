@@ -363,6 +363,42 @@ function gateSection(heldOutRules, severities, lacking) {
 	return lines.join("\n")
 }
 
+function afterFreezeSection(freeze) {
+	const changes = freeze?.afterFreeze ?? []
+	if (changes.length === 0) {
+		return "None. The rules are the ones of the freeze commit."
+	}
+	return [
+		...changes.map(
+			(item) => `- ${item.date}, commit ${code(item.commit)}: ${item.change} ${item.heldOut}`,
+		),
+		"",
+		"To check this again, build the commit named at the top of this page and run:",
+		"",
+		"```sh",
+		"node benchmarks/precision/run.mjs analyze --work <folder outside the repository>",
+		"node benchmarks/precision/run.mjs check --work <same folder>",
+		"```",
+		"",
+		"`check` fails when a labelled finding is gone or changed its severity or message, so the same counts with a passing `check` mean the same findings.",
+	].join("\n")
+}
+
+function secondLabellingSection(second) {
+	if (!second) {
+		return "Not done yet."
+	}
+	return [
+		`${second.method} The two labellings agree on ${second.agreed} of ${second.findings} findings. Actionable: ${second.actionable.published} in the published labels, ${second.actionable.second} in the second labelling, so the publish criterion below gives the same result with either. ${second.disagreementKind} The findings where they differ:`,
+		"",
+		...second.disagreements.map(
+			(item) => `- ${item.corpus}: ${code(`${item.contract}.${item.function}`)}`,
+		),
+		"",
+		"The published labels were not changed.",
+	].join("\n")
+}
+
 export function buildReport({
 	corpora,
 	data,
@@ -370,6 +406,7 @@ export function buildReport({
 	mutation,
 	solhint,
 	freeze,
+	second,
 	tool,
 	severities,
 	date,
@@ -403,6 +440,7 @@ reviewed. A label only says whether a \`scra\` finding would help a reviewer of 
 - Tool: \`scra\` ${tool.version}, commit ${code(tool.commit)}
 - Rules frozen at commit ${code(freeze?.toolCommit ?? "not frozen yet")}${freeze?.frozenOn ? ` on ${freeze.frozenOn}` : ""}
 - Held-out set labelled once, after the freeze${freeze?.heldOutLabelledOn ? `, on ${freeze.heldOutLabelledOn}` : ""}
+- Rule changes after the freeze: ${freeze?.afterFreeze?.length ?? 0} (see [Changes after the freeze](#changes-after-the-freeze))
 - Generated on ${date}
 
 ## Headline: held-out set
@@ -410,6 +448,14 @@ reviewed. A label only says whether a \`scra\` finding would help a reviewer of 
 The held-out set was not used to change any rule.
 
 ${headlineTable("Held-out set", heldOut)}
+
+## Changes after the freeze
+
+${afterFreezeSection(freeze)}
+
+## Second labelling of the held-out set
+
+${secondLabellingSection(second)}
 
 ## How the labels work
 
@@ -494,6 +540,6 @@ node benchmarks/precision/run.mjs solhint --solhint-dir <folder with solhint ins
 node benchmarks/precision/run.mjs report --work <same folder>
 \`\`\`
 
-See [benchmarks/precision/README.md](../benchmarks/precision/README.md).
+See [benchmarks/precision/README.md](https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli/blob/main/benchmarks/precision/README.md).
 `
 }

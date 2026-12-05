@@ -13,8 +13,9 @@ been released yet: there is no git tag and no npm package. `package.json` says `
   the rules; Uniswap v3-core, Safe smart account and Uniswap v4-core were labelled once after the
   rules were frozen. It also measures recall on SmartBugs Curated, removes owner and role checks
   to see whether `missing-access-control` notices, and compares with Solhint's security rules.
-  A separate workflow runs it every week and on pull requests, and fails when a finding has no
-  label or the number of wrong findings rises.
+  A separate workflow runs it every week and on pull requests. It only reports: its own run
+  fails when a finding has no label, a labelled finding changed or is gone, or the number of
+  wrong findings rises, but it is not part of `all checks passed`, so it does not block a merge.
 - A page for each rule in `docs/rules`, and a rules table in the README. `pnpm docs:rules`
   writes them from the rules' own text and from small example contracts in
   `test/fixtures/rule-examples`. Tests check that each flagged example gives a finding of
@@ -32,12 +33,15 @@ been released yet: there is no git tag and no npm package. `package.json` says `
 
 - `missing-access-control` no longer reports two kinds of checked functions that it reported
   before. A check of the caller inside a loop body now covers what that body does, as in
-  `for (..) { _burn(id, msg.sender); token.transfer(to, id); }`. A test that the caller is not
+  `for (..) { _burn(id, msg.sender); token.transfer(to, id); }`, unless `break`, `continue`
+  or `return` in the body can leave it without the check. Then the body is still reported,
+  also when the check comes first (a known false positive). A test that the caller is not
   zero no longer hides the rest of a condition, as in OpenZeppelin's
   `auth != address(0) && owner != auth && ..`. Both were found by the precision benchmark.
 - Before Solidity 0.5, `var x = s[k]` made `x` point into storage when `s[k]` is a struct,
-  array or mapping. The rules now read it that way, so `external-call-before-state-update`
-  reports a write through such a `var` after a low-level call.
+  array or mapping, and a copy for other values, such as a contract. The rules now read it that
+  way, so `external-call-before-state-update` reports a write through such a `var` after a
+  low-level call.
 - `--version` prints the version from `package.json`. Before, it was a copy in the code.
 - The development tools are newer: vitest 5, vite 8, tsup 9 and tsx 4.23. `pnpm audit`
   reports no known advisories. The runtime dependencies did not change.

@@ -29,6 +29,7 @@ const [command = "help", ...args] = process.argv.slice(2)
 const corpora = loadCorpora()
 const BASELINE = path.join(BENCH_DIR, "baseline.json")
 const FREEZE = path.join(BENCH_DIR, "freeze.json")
+const SECOND = path.join(BENCH_DIR, "second-labelling.json")
 const today = () => new Date().toISOString().slice(0, 10)
 
 function option(name) {
@@ -204,6 +205,7 @@ ${status}`)
 			mutation: optional("mutation"),
 			solhint: optional("solhint"),
 			freeze: exists(FREEZE) ? readJson(FREEZE) : undefined,
+			second: exists(SECOND) ? readJson(SECOND) : undefined,
 			tool: { version: toolVersion(), commit: toolCommit() },
 			severities: defaultSeverities(CLI),
 			date: option("--date") ?? today(),

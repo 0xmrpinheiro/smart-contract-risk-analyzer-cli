@@ -56,7 +56,8 @@ findings, 4.7 per 1,000 lines. None was labelled actionable: 20 point at deliber
 such as the delegatecall of a proxy, and 7 are wrong. 99 of the 111 files had no finding.
 [docs/precision.md](docs/precision.md) has the method, every label with its reason, recall on
 SmartBugs Curated and a comparison with Solhint. No label is a claim that these projects have
-a vulnerability.
+a vulnerability. A separate workflow runs the benchmark every week and on pull requests. It
+only reports: it is not part of `all checks passed`, so it does not block a merge.
 
 ## Install from source
 
