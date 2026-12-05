@@ -1,9 +1,32 @@
 # Changes
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each version
-is a git tag with a GitHub release. There is no npm package.
+is a git tag with a GitHub release. From 0.1.1, each version is also on npm as
+[`smart-contract-risk-analyzer`](https://www.npmjs.com/package/smart-contract-risk-analyzer).
 
 ## Unreleased
+
+## 0.1.1 - 2026-12-05
+
+The first release on npm. The analyzer is the same as in 0.1.0: only the version it reports
+changed.
+
+### Added
+
+- The package is on npm as `smart-contract-risk-analyzer`. `npm install --global
+  smart-contract-risk-analyzer` installs the `scra` command, and `npx
+  smart-contract-risk-analyzer` runs it without installing. The npm package named `scra` is
+  a different project.
+- `.github/workflows/release.yml` publishes a version tag to npm with trusted publishing and
+  provenance, after it checks that the tag matches `package.json`.
+
+### Changed
+
+- The README installs `scra` from npm, keeps building from source as an option, and the
+  first run analyzes a contract that the reader saves as `Bank.sol`. The code-scanning
+  workflow runs a pinned version from npm instead of building from source.
+- CI installs the packed package with `npm install --global` and runs the README commands
+  with it.
 
 ## 0.1.0 - 2026-12-05
 

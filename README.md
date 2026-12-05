@@ -1,5 +1,8 @@
 # Smart Contract Risk Analyzer (`scra`)
 
+[![npm](https://img.shields.io/npm/v/smart-contract-risk-analyzer.svg)](https://www.npmjs.com/package/smart-contract-risk-analyzer)
+[![CLI checks](https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli/actions/workflows/ci.yml)
+
 `scra` reads Solidity source code and flags common risk patterns, so that a person can
 look at them before code review. It is a first pass before review, not an audit.
 
@@ -59,10 +62,33 @@ SmartBugs Curated and a comparison with Solhint. No label is a claim that these 
 a vulnerability. A separate workflow runs the benchmark every week and on pull requests. It
 only reports: it is not part of `all checks passed`, so it does not block a merge.
 
-## Install from source
+## Install
 
-There is no npm package yet. Build it from source. You need git and Node.js 22 (22.12 or
-newer) or 24. These commands are the same in a macOS or Linux terminal and in Windows PowerShell:
+`scra` is published on npm as
+[`smart-contract-risk-analyzer`](https://www.npmjs.com/package/smart-contract-risk-analyzer).
+You need Node.js 22 (22.12 or newer) or 24. These commands are the same in a macOS or Linux
+terminal and in Windows PowerShell:
+
+```sh
+npm install --global smart-contract-risk-analyzer
+scra --version
+```
+
+The last command prints `0.1.1`. The npm package named `scra` is a different project:
+install `smart-contract-risk-analyzer`, which gives you the `scra` command. To run it once
+without installing it, type `npx smart-contract-risk-analyzer` instead of `scra`, as in
+`npx smart-contract-risk-analyzer analyze .`.
+
+On Windows, if PowerShell says that running scripts is disabled, run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or type `npm.cmd` and
+`scra.cmd` instead of `npm` and `scra`. On Linux, if `npm install --global` fails with
+EACCES, install Node.js with a version manager such as nvm.
+
+Installing needs an internet connection; analyzing local code does not.
+
+### Install from source
+
+To build it yourself, you need git and pnpm 10.28.2 as well:
 
 ```sh
 git clone https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli.git
@@ -73,35 +99,52 @@ pnpm build
 node dist/index.js --version
 ```
 
-On Windows, if PowerShell says that running scripts is disabled, run
-`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or type `npm.cmd` and
-`pnpm.cmd` instead of `npm` and `pnpm`. On Linux, if `npm install --global` fails with
-EACCES, install Node.js with a version manager such as nvm.
-
-The last command prints `0.1.0`. `pnpm install` may say that it ignored build scripts;
-the build does not need them. Installing needs an internet connection; analyzing local
-code does not.
+Then type `node dist/index.js` wherever this README says `scra`. `pnpm install` may say
+that it ignored build scripts; the build does not need them.
 
 ## First run
 
-Analyze a small example contract that comes with the repository:
+Save this contract as `Bank.sol` in an empty folder:
+
+<!-- first-run-contract -->
+```solidity
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity ^0.8.20;
+
+contract Bank {
+    mapping(address => uint256) public balances;
+
+    function deposit() external payable {
+        balances[msg.sender] += msg.value;
+    }
+
+    function withdraw() external {
+        uint256 amount = balances[msg.sender];
+        (bool ok, ) = msg.sender.call{value: amount}("");
+        require(ok, "send failed");
+        balances[msg.sender] = 0;
+    }
+}
+```
+
+Then analyze it from that folder:
 
 ```sh
-node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol
+scra analyze Bank.sol
 ```
 
 Output (CI checks that it stays the same):
 
 <!-- first-run-output -->
 ```text
-Smart Contract Risk Analyzer v0.1.0
-Target: test/fixtures/rule-examples/external-call-before-state-update/bad.sol
-Project type: plain (root: test/fixtures/rule-examples/external-call-before-state-update)
+Smart Contract Risk Analyzer v0.1.1
+Target: Bank.sol
+Project type: plain (root: .)
 Analyzed files: 1 (1 entry files)
 Severity summary: critical 0 | high 0 | medium 1 | low 0
 
 Bank
-  [MEDIUM] Low-level call before state update - bad.sol:13:23
+  [MEDIUM] Low-level call before state update - Bank.sol:13:23
     Rule: external-call-before-state-update
     Function: withdraw
     Message: Function Bank.withdraw makes a low-level call before it updates stored state.
@@ -114,18 +157,18 @@ Triggered rules:
 The exit code is `0`: by default only `critical` findings fail the run. Add
 `--fail-on medium` to get exit code `1` for this example.
 
-To write the JSON and HTML reports too, then open `tmp/scra-report.html` in a browser:
+To write the JSON and HTML reports too, then open `scra-report.html` in a browser:
 
 ```sh
-node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol --html tmp/scra-report.html --json tmp/scra-report.json
+scra analyze Bank.sol --html scra-report.html --json scra-report.json
 ```
 
 ## Analyze your project
 
 ```sh
-node dist/index.js analyze /path/to/project --html tmp/scra-report.html
-node dist/index.js analyze /path/to/project --format json --no-color
-node dist/index.js rules
+scra analyze /path/to/project --html tmp/scra-report.html
+scra analyze /path/to/project --format json --no-color
+scra rules
 ```
 
 Pass a `.sol` file or a folder; without one, the current folder is analyzed.
@@ -285,8 +328,8 @@ them in the Security tab and on pull requests. Uploading needs code scanning to 
 available for the repository: it is for public repositories, and for private ones only
 with GitHub Code Security.
 
-There is no npm package yet, so this workflow builds `scra` from source, in a folder
-outside the code it analyzes:
+This workflow runs `scra` from npm. It pins the version: change it when you have checked a
+newer release.
 
 ```yaml
 name: scra
@@ -313,20 +356,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Build scra
-        env:
-          # Replace main with a commit that you have checked.
-          SCRA_REF: main
-        run: |
-          git clone https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli.git "$RUNNER_TEMP/scra"
-          cd "$RUNNER_TEMP/scra"
-          git checkout "$SCRA_REF"
-          npm install --global pnpm@10.28.2
-          pnpm install --frozen-lockfile
-          pnpm build
       # Install your Solidity dependencies before this step, so that imports resolve.
       - name: Analyze
-        run: node "$RUNNER_TEMP/scra/dist/index.js" analyze . --sarif scra.sarif
+        run: npx --yes smart-contract-risk-analyzer@0.1.1 analyze . --sarif scra.sarif
       - name: Upload to code scanning
         if: (success() || failure()) && hashFiles('scra.sarif') != ''
         uses: github/codeql-action/upload-sarif@v4
@@ -337,7 +369,7 @@ jobs:
 
 The upload step also runs when `scra` returns exit code `1`, so that the findings that
 failed the run are uploaded too. It is skipped when no SARIF file was written, for example
-when the build failed or `scra` stopped with exit code `2`, so the log shows the real error.
+when the install failed or `scra` stopped with exit code `2`, so the log shows the real error.
 
 Run `scra` from the repository root. The file paths in the SARIF file are relative to the
 folder that `scra` runs in, and code scanning reads them as relative to the repository
@@ -400,7 +432,7 @@ says so. A file must be UTF-8; other encodings may not parse.
 
 Planned work is tracked as issues in the
 [v0.2.0 milestone](https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli/milestone/1):
-an npm package, fixes for the known `gap` cases, recognizing more access checks in
+fixes for the known `gap` cases, recognizing more access checks in
 `missing-access-control`, and reporting open payouts and unbalanced payments.
 To report a false positive or a missed problem, or to suggest something else,
 [open an issue](https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli/issues/new).

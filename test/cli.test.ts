@@ -117,14 +117,20 @@ describe("cli", () => {
 	test("the first run in README.md prints what the README shows", async () => {
 		const readme = (await fs.readFile("README.md", "utf8")).replaceAll("\r\n", "\n")
 		const section = readme.slice(readme.indexOf("## First run"))
-		const args = section.match(/```sh\nnode dist\/index\.js (.+)\n```/u)?.[1].split(" ") ?? []
+		const contract = section.match(/<!-- first-run-contract -->\n```solidity\n([\s\S]*?)```/u)?.[1]
+		const args = section.match(/```sh\nscra (.+)\n```/u)?.[1].split(" ") ?? []
 		const output = section.match(/<!-- first-run-output -->\n```text\n([\s\S]*?)```/u)?.[1]
-		const streams = createIo()
 
-		expect(args[0]).toBe("analyze")
-		expect(await runCli(args, streams.io)).toBe(0)
-		expect(streams.stdout()).toBe(output)
-		expect(await runCli([...args, "--fail-on", "high"], createIo().io)).toBe(0)
-		expect(await runCli([...args, "--fail-on", "medium"], createIo().io)).toBe(1)
+		expect(contract).toBeDefined()
+		expect(args).toEqual(["analyze", "Bank.sol"])
+		// The README asks for the contract in an empty folder, and runs scra from there.
+		await withTempProject({ "Bank.sol": contract ?? "" }, async (root) => {
+			const streams = createIo(root)
+
+			expect(await runCli(args, streams.io)).toBe(0)
+			expect(streams.stdout()).toBe(output)
+			expect(await runCli([...args, "--fail-on", "high"], createIo(root).io)).toBe(0)
+			expect(await runCli([...args, "--fail-on", "medium"], createIo(root).io)).toBe(1)
+		})
 	})
 })
