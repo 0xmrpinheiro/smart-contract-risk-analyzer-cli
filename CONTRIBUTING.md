@@ -20,10 +20,11 @@ pnpm docs:rules
 - `src/core`: project detection, parsing, import resolution, config, suppression comments,
   contract model, and shared types
 - `src/rules`: heuristic risk rules
-- `src/reporters`: text, JSON, and HTML outputs
+- `src/reporters`: text, JSON, HTML and SARIF outputs
 - `test/fixtures`: Solidity fixture projects for integration coverage
 - `test/fixtures/rule-examples`: one flagged and one quiet example per rule, shown in
   `docs/rules`
+- `test/fixtures/sarif`: a copy of the official SARIF 2.1.0 schema, for the SARIF tests
 
 ## Contribution expectations
 

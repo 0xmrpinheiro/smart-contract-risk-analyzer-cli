@@ -2,13 +2,13 @@ import { promises as fs } from "node:fs"
 import path from "node:path"
 
 import { CONFIG_FILE } from "../core/config"
-import { TOOL_NAME } from "../core/constants"
+import { TOOL_NAME, TOOL_URL } from "../core/constants"
 import { AnalysisFailure, debugError, errorCode } from "../core/errors"
 import { HARDHAT_CONFIG_FILES } from "../core/project"
 import { foldCase, isSolidityFile } from "../core/utils"
 
 export interface ReportFile {
-	flag: "--json" | "--html"
+	flag: "--json" | "--html" | "--sarif"
 	/** As the user typed it. */
 	name: string
 	absolutePath: string
@@ -23,11 +23,15 @@ const PROJECT_FILES = [
 ]
 
 /** Near the start of every report, also of reports from earlier versions. */
-const REPORT_MARKS = [`"tool": "${TOOL_NAME}"`, "<title>scra report</title>"]
+const REPORT_MARKS = [
+	`"tool": "${TOOL_NAME}"`,
+	"<title>scra report</title>",
+	`"informationUri": "${TOOL_URL}"`,
+]
 
 /** A typing mistake must not replace other files, or one report with the other. */
 export async function assertReportPaths(
-	options: { json?: string; html?: string },
+	options: { json?: string; html?: string; sarif?: string },
 	cwd: string,
 ): Promise<ReportFile[]> {
 	const reports: ReportFile[] = []
@@ -36,6 +40,7 @@ export async function assertReportPaths(
 	for (const [flag, name] of [
 		["--json", options.json],
 		["--html", options.html],
+		["--sarif", options.sarif],
 	] as const) {
 		if (name === undefined) {
 			continue
@@ -58,10 +63,7 @@ export async function assertReportPaths(
 		}
 
 		const key = foldCase(written)
-		if (
-			seen.has(key) ||
-			(reports[0] && (await isSameFile(reports[0].absolutePath, absolutePath)))
-		) {
+		if (seen.has(key) || (await isSameAsAny(reports, absolutePath))) {
 			throw sameFileFailure()
 		}
 		seen.add(key)
@@ -85,11 +87,8 @@ export async function writeReport(
 	}
 
 	// Two names that looked different may still be one file, once the first report is there.
-	const earlier = reports.slice(0, reports.indexOf(report))
-	for (const other of earlier) {
-		if (await isSameFile(other.absolutePath, absolutePath)) {
-			throw sameFileFailure()
-		}
+	if (await isSameAsAny(reports.slice(0, reports.indexOf(report)), absolutePath)) {
+		throw sameFileFailure()
 	}
 
 	try {
@@ -105,7 +104,7 @@ function writeFailure(name: string, error: unknown): AnalysisFailure {
 }
 
 function sameFileFailure(): AnalysisFailure {
-	return new AnalysisFailure("usage", "--json and --html must write to different files.")
+	return new AnalysisFailure("usage", "--json, --html and --sarif must write to different files.")
 }
 
 /** The file that a write would reach. It and its folders may not be there yet. */
@@ -124,6 +123,15 @@ async function resolveWritten(filePath: string, links = 0): Promise<string> {
 			? resolveWritten(path.resolve(realParent, link), links + 1)
 			: path.join(realParent, path.basename(filePath))
 	}
+}
+
+async function isSameAsAny(reports: ReportFile[], filePath: string): Promise<boolean> {
+	for (const report of reports) {
+		if (await isSameFile(report.absolutePath, filePath)) {
+			return true
+		}
+	}
+	return false
 }
 
 async function isSameFile(left: string, right: string): Promise<boolean> {
