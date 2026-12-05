@@ -9,9 +9,10 @@ commit, runs the built CLI with `--format json`, and joins every finding to a ha
 **No label on this page is a vulnerability claim about the named project.** The projects are well
 reviewed. A label only says whether a `scra` finding would help a reviewer of that code.
 
-- Tool: `scra` 0.1.0, commit `9b2251613088ba447201b88ec9a7dcaf68f228c7`
+- Tool: `scra` 0.1.0, commit `9bbc9c586127a8ad9c8e121c491b836d95b972b2`
 - Rules frozen at commit `bf5a8002dbf472b0bf8c17b84a93a5976d3bf4d5` on 2026-12-05
 - Held-out set labelled once, after the freeze, on 2026-12-05
+- Rule changes after the freeze: 1 commit(s) (see [Changes after the freeze](#changes-after-the-freeze))
 - Generated on 2026-12-05
 
 ## Headline: held-out set
@@ -27,6 +28,32 @@ The held-out set was not used to change any rule.
 | Intentional per 1,000 lines | 3.51 |
 | Wrong per 1,000 lines | 1.23 |
 | Files with no finding | 99 of 111 (89%) |
+
+## Changes after the freeze
+
+- 2026-12-05, commit `ee07f9aef10cd444baddfaf8ec8be6b6f76f66a5`: Two rule fixes from a code review, with small made-up contracts as tests, not from held-out findings. A caller check in a loop body no longer covers the body when break, continue or return can leave the body before the check (this had hidden true missing-access-control findings). Before Solidity 0.5, var x = s[k] now points into storage only for a struct, array or mapping, not for a contract-type value (this had given a new false positive). Running analyze and check on all five corpora at this commit gives the same findings as at the freeze (same keys, lines, severities and messages), so every held-out number is unchanged.
+
+To check this again, build the commit named at the top of this page and run:
+
+```sh
+node benchmarks/precision/run.mjs analyze --work <folder outside the repository>
+node benchmarks/precision/run.mjs check --work <same folder>
+```
+
+`check` fails when a labelled finding is gone or changed its severity or message, so the same counts with a passing `check` mean the same findings.
+
+## Second labelling of the held-out set
+
+A second labeller labelled the 27 held-out findings blind: from the rule, path, contract, function, line and severity, without the published labels or reasons. The two labellings agree on 21 of 27 findings. Actionable: 0 in the published labels, 0 in the second labelling, so the publish criterion below gives the same result with either. They differ on 6 findings. In each of them, one labeller said intentional and the other said wrong:
+
+- uniswap-v3-core: `UniswapV3Pool.flash`
+- uniswap-v4-core: `PoolManager.modifyLiquidity`
+- uniswap-v4-core: `PoolManager.swap`
+- uniswap-v4-core: `PoolManager.donate`
+- uniswap-v4-core: `PoolManager.take`
+- uniswap-v4-core: `PoolManager.mint`
+
+The published labels were not changed.
 
 ## How the labels work
 
@@ -334,4 +361,4 @@ node benchmarks/precision/run.mjs solhint --solhint-dir <folder with solhint ins
 node benchmarks/precision/run.mjs report --work <same folder>
 ```
 
-See [benchmarks/precision/README.md](../benchmarks/precision/README.md).
+See [benchmarks/precision/README.md](https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli/blob/main/benchmarks/precision/README.md).
