@@ -9,3 +9,5 @@ export const SEVERITY_LEVELS = ["low", "medium", "high", "critical"] as const
 
 export const DEFAULT_MIN_SEVERITY = "low"
 export const DEFAULT_FAIL_ON = "critical"
+
+export const TOOL_URL = "https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli"

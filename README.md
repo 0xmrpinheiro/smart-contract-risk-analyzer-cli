@@ -127,8 +127,9 @@ dependencies, or falls back to a plain Solidity layout. Override detection with
 
 | Flag | Use |
 | --- | --- |
-| `--format text\|json` | Choose the output written to stdout (default: `text`). |
+| `--format text\|json\|sarif` | Choose the output written to stdout (default: `text`). |
 | `--json <path>` / `--html <path>` | Write a JSON or standalone HTML report. |
+| `--sarif <path>` | Write a SARIF 2.1.0 file for GitHub code scanning. See [Use in GitHub code scanning](#use-in-github-code-scanning). |
 | `--min-severity <severity>` | Set the lowest severity shown in reports (default: `low`). |
 | `--fail-on <severity>` | Set the severity that makes the command return exit code `1` (default: `critical`). |
 | `--disable <rule-id>` | Switch off a rule. Can be repeated. |
@@ -144,7 +145,7 @@ Text output has color only in a terminal. A non-empty `NO_COLOR` switches color 
 over both. Control characters and invisible characters in file names and source text are
 shown as `\u{1b}` in text and HTML, and as `\u001b` in JSON.
 
-`--json` and `--html` need two different files. They replace earlier reports and empty
+`--json`, `--html` and `--sarif` need different files. They replace earlier reports and empty
 files, but no other file. They never write to a `.sol` file, `scra.config.json`,
 `foundry.toml`, `remappings.txt`, `package.json` or a Hardhat config.
 
@@ -265,6 +266,92 @@ rules were switched off. In JSON, these are:
 | `disabledRules` | Ids of the rules that were switched off. |
 | `summary` | Counts of all findings, also those below `--min-severity`. |
 | `findings`, `rulesTriggered` | Only findings at or above `--min-severity`. |
+
+## Use in GitHub code scanning
+
+`--sarif <path>` writes the findings as a SARIF 2.1.0 file. GitHub code scanning can show
+them in the Security tab and on pull requests. Uploading needs code scanning to be
+available for the repository: it is for public repositories, and for private ones only
+with GitHub Code Security.
+
+There is no npm package yet, so this workflow builds `scra` from source, in a folder
+outside the code it analyzes:
+
+```yaml
+name: scra
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scra:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # to upload the SARIF file
+      actions: read # only needed in private repositories
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Build scra
+        env:
+          # Replace main with a commit that you have checked.
+          SCRA_REF: main
+        run: |
+          git clone https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli.git "$RUNNER_TEMP/scra"
+          cd "$RUNNER_TEMP/scra"
+          git checkout "$SCRA_REF"
+          npm install --global pnpm@10.28.2
+          pnpm install --frozen-lockfile
+          pnpm build
+      # Install your Solidity dependencies before this step, so that imports resolve.
+      - name: Analyze
+        run: node "$RUNNER_TEMP/scra/dist/index.js" analyze . --sarif scra.sarif
+      - name: Upload to code scanning
+        if: (success() || failure()) && hashFiles('scra.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: scra.sarif
+          category: scra
+```
+
+The upload step also runs when `scra` returns exit code `1`, so that the findings that
+failed the run are uploaded too. It is skipped when no SARIF file was written, for example
+when the build failed or `scra` stopped with exit code `2`, so the log shows the real error.
+
+Run `scra` from the repository root. The file paths in the SARIF file are relative to the
+folder that `scra` runs in, and code scanning reads them as relative to the repository
+root. To analyze one folder, pass it as the target, as in `analyze packages/contracts`.
+
+What the SARIF file holds:
+
+- One rule for each built-in rule, with its title, summary, suggested fix, a link to its
+  rule page, and a `security-severity` of 9.5 (critical), 8.0 (high), 5.5 (medium) or 3.0
+  (low). Rule confidence becomes `precision`.
+- When a finding's severity differs from its rule's default, because of the rule itself or a
+  severity override in `scra.config.json`, the finding gets the rule id
+  `<rule-id>/<severity>`, such as `delegatecall-usage/high`, with that severity. GitHub
+  tracks alerts by rule id, so changing an override closes the old alerts and opens new ones.
+- Each finding points at one line: the function signature for `missing-access-control`,
+  the loop header for `unbounded-storage-loop`, and the call or expression for the other
+  rules. When that code runs over several lines, the finding points at its first line.
+- Suppressed findings and findings below `--min-severity` are left out.
+- When the analysis is incomplete, for example because of a missing import,
+  `executionSuccessful` is `false` and each problem is listed under
+  `toolExecutionNotifications` as an error. Notices, such as an unknown rule name in a
+  disable comment, are listed as notes and leave the run successful.
+
+The tests check the file against the official SARIF 2.1.0 schema. An upload to GitHub
+has not been tested yet.
 
 ## Known limits
 
