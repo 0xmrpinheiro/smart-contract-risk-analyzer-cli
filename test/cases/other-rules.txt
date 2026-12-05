@@ -390,3 +390,13 @@ contract R { uint pastBlockTime; function roulette() external payable { require(
 pragma solidity ^0.8.0;
 contract R { uint public lotteryId; uint public raffleCloseBlock; mapping(uint=>uint) winnerAnnouncedAt; uint seedRoundDeadline; function open() external { lotteryId++; raffleCloseBlock=block.number+100; seedRoundDeadline=block.timestamp+7 days; winnerAnnouncedAt[lotteryId]=block.timestamp; } }
 
+
+=== re-var1 0.4 var points into storage like a storage local | ac:Collect@high re:Collect@high
+pragma solidity ^0.4.25;
+contract B { struct Holder { uint balance; } mapping (address => Holder) public Acc;
+ function Collect(uint _am) public { var acc = Acc[msg.sender]; require(acc.balance >= _am); if (msg.sender.call.value(_am)()) { acc.balance -= _am; } } }
+
+=== re-var2 0.4 var copies a number, so writing it later changes nothing stored |
+pragma solidity ^0.4.25;
+contract B { mapping (address => uint) public balances;
+ function withdraw() public { var amount = balances[msg.sender]; require(msg.sender.call.value(amount)()); amount = 0; } }

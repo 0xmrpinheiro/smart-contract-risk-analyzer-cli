@@ -419,7 +419,7 @@ contract F { function rescue(IERC20 t,address to) external { t.transfer(to,t.bal
  function sweepETH(address payable to) external { (bool s,)=to.call{value:address(this).balance}(""); require(s); }
  function approveToken(IERC20 t,address s) external { t.approve(s,type(uint256).max); } }
 
-=== b054 staking lock nft |  | gap
+=== b054 staking lock nft |
 pragma solidity ^0.8.0;
 interface IERC721 { function transferFrom(address,address,uint256) external; function ownerOf(uint256) external view returns(address);}
 contract St { IERC721 nft; mapping(uint256=>address) public stakerOf; mapping(uint256=>uint256) public since; mapping(address=>uint256) points;
@@ -475,3 +475,15 @@ contract C { address private _gov; mapping(address=>uint8) private _level; uint2
  function setCap4(uint256 c) external { require(_gov==msg.sender?true:false); cap=c; }
  function setCap5(uint256 c) external { assert(msg.sender==_gov); cap=c; } }
 
+
+=== b061 loop checks the token, not the caller | ac:unstake@high
+pragma solidity ^0.8.0;
+interface IERC721 { function transferFrom(address,address,uint256) external; }
+contract St { IERC721 nft; mapping(uint256=>address) public stakerOf;
+ function unstake(uint256[] calldata ids) external { for(uint256 i;i<ids.length;i++){ uint256 id=ids[i]; require(stakerOf[id]!=address(0),"not staked"); delete stakerOf[id]; nft.transferFrom(address(this),msg.sender,id); } } }
+
+=== b062 loop checks the caller only for some tokens | ac:unstake@high
+pragma solidity ^0.8.0;
+interface IERC721 { function transferFrom(address,address,uint256) external; }
+contract St { IERC721 nft; mapping(uint256=>address) public stakerOf;
+ function unstake(uint256[] calldata ids) external { for(uint256 i;i<ids.length;i++){ uint256 id=ids[i]; if (id > 100) { require(stakerOf[id]==msg.sender); } delete stakerOf[id]; nft.transferFrom(address(this),msg.sender,id); } } }

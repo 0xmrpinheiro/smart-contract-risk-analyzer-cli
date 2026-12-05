@@ -87,6 +87,16 @@ export function readGuard(
 		const left = node.left as ASTNode
 		const right = node.right as ASTNode
 
+		// `auth != address(0) && owner != auth` where auth is the caller: the first part always holds.
+		if (node.operator === "&&") {
+			if (comparesCallerToZero(left, scope)) {
+				return readGuard(right, truth, scope, fuel)
+			}
+			if (comparesCallerToZero(right, scope)) {
+				return readGuard(left, truth, scope, fuel)
+			}
+		}
+
 		if (node.operator === "&&" || node.operator === "||") {
 			const combine = (node.operator === "&&") === truth ? both : either
 			return combine(readGuard(left, truth, scope, fuel), readGuard(right, truth, scope, fuel))
@@ -532,9 +542,18 @@ function containsOnlyLiterals(node: ASTNode): boolean {
 	return !identifiers
 }
 
-/** `user != address(0)` where user is the caller: true for every real call. */
+/**
+ * `user != address(0)` where user is the caller: true for every real call. So is
+ * `emitEvent || user != address(0)`.
+ */
 export function comparesCallerToZero(condition: ASTNode, scope: Scope): boolean {
 	const node = unwrapParens(condition)
+	if (node.type === "BinaryOperation" && node.operator === "||") {
+		return (
+			comparesCallerToZero(node.left as ASTNode, scope) ||
+			comparesCallerToZero(node.right as ASTNode, scope)
+		)
+	}
 	if (node.type !== "BinaryOperation" || node.operator !== "!=") {
 		return false
 	}

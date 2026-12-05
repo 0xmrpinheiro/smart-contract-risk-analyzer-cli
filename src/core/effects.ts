@@ -421,7 +421,9 @@ class EffectWalker {
 	private maybe(parts: unknown[]): void {
 		const scope = this.scope.branch([])
 		const entry = new Map(scope.locals)
-		const walker = this.fork(scope, this.effects)
+		const { callerPays, knowsCaller, passesCaller } = this.effects
+		const effects = { ...newEffects(), callerPays, knowsCaller, passesCaller }
+		const walker = this.fork(scope, effects)
 
 		for (const part of parts) {
 			if (part) {
@@ -429,7 +431,13 @@ class EffectWalker {
 			}
 		}
 
-		this.effects.possiblyGuarded ||= Boolean(walker.collected?.guarded)
+		// A check that runs each time the body runs undoes the whole call when it fails, so it
+		// covers what the body does: `for (..) { _burn(id, msg.sender); token.transfer(to, id); }`.
+		const guarded = Boolean(walker.collected?.guarded)
+		if (!guarded) {
+			append(this.effects, effects)
+		}
+		this.effects.possiblyGuarded ||= guarded
 		this.scope.join(scope, entry)
 	}
 

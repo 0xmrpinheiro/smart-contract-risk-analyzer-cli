@@ -190,7 +190,7 @@ contract ERC721 { mapping(uint256 => address) private _owners; mapping(address =
  function approve(address to, uint256 tokenId) public { _tokenApprovals[tokenId] = to; }
  function mint(address to, uint256 tokenId) external { require(_owners[tokenId] == address(0)); _balances[to] += 1; _owners[tokenId] = to; } }
 
-=== a018 ERC721 OZ5 _update auth |  | gap
+=== a018 ERC721 OZ5 _update auth |
 pragma solidity ^0.8.20;
 contract ERC721 { mapping(uint256 => address) private _owners; mapping(address => uint256) private _balances; mapping(uint256 => address) private _tokenApprovals; mapping(address => mapping(address => bool)) private _operatorApprovals;
  error E();
@@ -489,3 +489,15 @@ contract MC { struct PoolInfo { address lp; uint256 allocPoint; } PoolInfo[] pub
  function setMigrator(address m) public { migrator=m; }
  function dev(address d) public { devaddr=d; } }
 
+
+=== a051 approve: caller-not-zero test joined with && to the owner check |
+pragma solidity ^0.8.20;
+contract NFT { mapping(uint256=>address) owners; mapping(uint256=>address) approvals; mapping(address=>mapping(address=>bool)) ops;
+ function approve(address to, uint256 id) public { _approve(to, id, msg.sender, true); }
+ function _approve(address to, uint256 id, address auth, bool emitEvent) internal { if (emitEvent || auth != address(0)) { address owner = owners[id]; if (auth != address(0) && owner != auth && !ops[owner][auth]) revert(); } approvals[id] = to; } }
+
+=== a052 approve: caller-not-zero test alone checks nothing | ~ac:approve@medium
+pragma solidity ^0.8.20;
+contract NFT { mapping(uint256=>address) owners; mapping(uint256=>address) approvals;
+ function approve(address to, uint256 id) public { _approve(to, id, msg.sender, true); }
+ function _approve(address to, uint256 id, address auth, bool emitEvent) internal { if (emitEvent || auth != address(0)) { if (auth != address(0) && to == address(0)) revert(); } approvals[id] = to; } }
