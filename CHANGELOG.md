@@ -7,6 +7,14 @@ been released yet: there is no git tag and no npm package. `package.json` says `
 
 ### Added
 
+- A precision benchmark in `benchmarks/precision` and its results in `docs/precision.md`. It
+  clones pinned public projects, runs the CLI on them and joins each finding to a hand-written
+  label (actionable, intentional or wrong). OpenZeppelin Contracts and Solmate were used to tune
+  the rules; Uniswap v3-core, Safe smart account and Uniswap v4-core were labelled once after the
+  rules were frozen. It also measures recall on SmartBugs Curated, removes owner and role checks
+  to see whether `missing-access-control` notices, and compares with Solhint's security rules.
+  A separate workflow runs it every week and on pull requests, and fails when a finding has no
+  label or the number of wrong findings rises.
 - A page for each rule in `docs/rules`, and a rules table in the README. `pnpm docs:rules`
   writes them from the rules' own text and from small example contracts in
   `test/fixtures/rule-examples`. Tests check that each flagged example gives a finding of
