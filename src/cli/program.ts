@@ -23,6 +23,7 @@ import type { ProjectType, Severity } from "../core/types"
 import { describeWarning, escapeControls, isNotice } from "../core/utils"
 import { renderHtmlReport } from "../reporters/html"
 import { renderJsonReport } from "../reporters/json"
+import { renderSarifReport } from "../reporters/sarif"
 import { renderRulesList, renderTextReport } from "../reporters/text"
 import { builtInRules } from "../rules"
 import { assertReportPaths, writeReport } from "./reports"
@@ -37,11 +38,12 @@ export interface CliIo {
 
 interface AnalyzeCliOptions {
 	project: ProjectType
-	format: "text" | "json"
+	format: "text" | "json" | "sarif"
 	minSeverity?: Severity
 	failOn?: Severity
 	json?: string
 	html?: string
+	sarif?: string
 	color: boolean
 	includeDeps?: boolean
 	strict?: boolean
@@ -88,7 +90,9 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 				.default("auto"),
 		)
 		.addOption(
-			new Option("--format <format>", "Stdout format").choices(["text", "json"]).default("text"),
+			new Option("--format <format>", "Stdout format")
+				.choices(["text", "json", "sarif"])
+				.default("text"),
 		)
 		.addOption(
 			new Option(
@@ -115,6 +119,7 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
 		.option("--no-config", "Ignore the config file")
 		.option("--json <path>", "Write the JSON report to a file")
 		.option("--html <path>", "Write the HTML report to a file")
+		.option("--sarif <path>", "Write a SARIF 2.1.0 report to a file, for GitHub code scanning")
 		.option("--no-color", "Disable ANSI colors in text output")
 		.action(async (target: string, options: AnalyzeCliOptions) => {
 			if (configFlags.size > 1) {
@@ -199,6 +204,7 @@ async function handleAnalyze(
 		["--config", options.config],
 		["--json", options.json],
 		["--html", options.html],
+		["--sarif", options.sarif],
 	])
 	const cwd = io.cwd()
 	const targetPath = path.resolve(cwd, target)
@@ -235,23 +241,26 @@ async function handleAnalyze(
 	)
 
 	const { result } = execution
-	const jsonReport = renderJsonReport(result)
+	const render = {
+		"--json": () => renderJsonReport(result),
+		"--html": () => renderHtmlReport(result),
+		"--sarif": () => renderSarifReport(result, builtInRules),
+	}
 	io.stdout(
-		options.format === "json"
-			? jsonReport
-			: renderTextReport(result, wantsColor(options.color, io)),
+		options.format === "text"
+			? renderTextReport(result, wantsColor(options.color, io))
+			: render[`--${options.format}`](),
 	)
 
 	for (const warning of result.warnings) {
 		// The text report already lists the problems. A notice is easy to miss there.
-		if (options.format === "json" || isNotice(warning)) {
+		if (options.format !== "text" || isNotice(warning)) {
 			io.stderr(`warning: ${escapeControls(describeWarning(warning))}\n`)
 		}
 	}
 
 	for (const report of reports) {
-		const content = report.flag === "--json" ? jsonReport : renderHtmlReport(result)
-		await writeReport(report, content, reports)
+		await writeReport(report, render[report.flag](), reports)
 	}
 
 	if (options.strict && !result.complete) {

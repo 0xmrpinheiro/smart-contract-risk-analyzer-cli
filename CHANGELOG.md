@@ -16,6 +16,14 @@ been released yet: there is no git tag and no npm package. `package.json` says `
   A separate workflow runs it every week and on pull requests. It only reports: its own run
   fails when a finding has no label, a labelled finding changed or is gone, or the number of
   wrong findings rises, but it is not part of `all checks passed`, so it does not block a merge.
+- SARIF 2.1.0 output for GitHub code scanning: `--sarif <path>` writes a file and
+  `--format sarif` writes to stdout. Each rule has its summary, suggested fix, a link to
+  its rule page and a `security-severity`. A finding whose severity differs from the
+  rule's default (from the rule or a config override) gets the rule id `<rule-id>/<severity>`. Each finding points at one line,
+  such as the function signature or the loop header. An incomplete analysis sets
+  `executionSuccessful` to `false` and lists the problems. Tests check the output against
+  the official SARIF 2.1.0 schema. The README shows a workflow that uploads the file; an
+  upload has not been tested yet.
 - A page for each rule in `docs/rules`, and a rules table in the README. `pnpm docs:rules`
   writes them from the rules' own text and from small example contracts in
   `test/fixtures/rule-examples`. Tests check that each flagged example gives a finding of
@@ -42,6 +50,8 @@ been released yet: there is no git tag and no npm package. `package.json` says `
   array or mapping, and a copy for other values, such as a contract. The rules now read it that
   way, so `external-call-before-state-update` reports a write through such a `var` after a
   low-level call.
+- The tests use three new development tools, `ajv`, `ajv-draft-04` and `ajv-formats`, to
+  check the SARIF output. `pnpm audit` still reports no known advisories.
 - `--version` prints the version from `package.json`. Before, it was a copy in the code.
 - The development tools are newer: vitest 5, vite 8, tsup 9 and tsx 4.23. `pnpm audit`
   reports no known advisories. The runtime dependencies did not change.
