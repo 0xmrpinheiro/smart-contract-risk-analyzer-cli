@@ -1,6 +1,6 @@
 {
 	"name": "smart-contract-risk-analyzer",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Fully free and open-source Solidity smart contract risk analyzer with CLI, JSON, and HTML reports.",
 	"license": "GPL-3.0-or-later",
 	"type": "module",

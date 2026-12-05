@@ -77,9 +77,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
-      # The README starts with git clone and cd. A checkout of the commit under test stands in
-      # for them. The next steps copy the README commands, one per step, in the default shell
-      # (PowerShell on Windows).
+      # The README installs the package from npm. A package packed from the commit under test
+      # stands in for it: npm pack builds and packs the same files that npm publish uploads.
+      # The README commands then run one per step, in the default shell (PowerShell on Windows).
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -87,22 +87,34 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
-      - run: npm install --global pnpm@10.28.2
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: node dist/index.js --version
-      - run: node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol
-      - run: node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol --html tmp/scra-report.html --json tmp/scra-report.json
+      - name: Pack the package as npm publish would
+        shell: bash
+        run: |
+          npm install --global pnpm@10.28.2
+          pnpm install --frozen-lockfile
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --pack-destination "$RUNNER_TEMP/pack"
+      - name: npm install --global smart-contract-risk-analyzer (from the packed file)
+        shell: bash
+        run: npm install --global "$RUNNER_TEMP"/pack/smart-contract-risk-analyzer-*.tgz
+      - run: scra --version
+      - name: Save the README contract as Bank.sol in an empty folder
+        run: node scripts/write-first-run-contract.mjs "${{ runner.temp }}/first-run"
+      - run: scra analyze Bank.sol
+        working-directory: ${{ runner.temp }}/first-run
+      - run: scra analyze Bank.sol --html scra-report.html --json scra-report.json
+        working-directory: ${{ runner.temp }}/first-run
       - name: Check the version, the output and the exit codes that the README shows
         shell: bash
         run: |
-          test "$(node dist/index.js --version)" = "$(node -p "require('./package.json').version")"
-          test -s tmp/scra-report.html
-          test -s tmp/scra-report.json
-          node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol > tmp/first-run.txt
-          node scripts/check-first-run.mjs tmp/first-run.txt
+          test "$(scra --version)" = "$(node -p "require('./package.json').version")"
+          first_run="$RUNNER_TEMP/first-run"
+          test -s "$first_run/scra-report.html"
+          test -s "$first_run/scra-report.json"
+          (cd "$first_run" && scra analyze Bank.sol) > "$RUNNER_TEMP/first-run.txt"
+          node scripts/check-first-run.mjs "$RUNNER_TEMP/first-run.txt"
           set +e
-          node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol --fail-on medium > /dev/null
+          (cd "$first_run" && scra analyze Bank.sol --fail-on medium > /dev/null)
           code=$?
           set -e
           echo "exit code with --fail-on medium: $code"

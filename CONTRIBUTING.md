@@ -42,5 +42,18 @@ pnpm docs:rules
 
 CI runs on pull requests, pushes to `main`, and once a week. It runs on Linux, macOS and
 Windows with Node.js 22 and 24, and on Linux with Node.js 22.12. It checks lint, types, tests, the source build, the
-packed package, the sample reports, the rule pages, and the README commands. It audits the
-dependencies. The `all checks passed` job needs all the others. CI does not publish to npm.
+packed package, the sample reports, the rule pages, and the README commands, run on the
+packed package installed with `npm install --global`. It audits the dependencies. The
+`all checks passed` job needs all the others.
+
+## Releases
+
+1. In one pull request, set the new version in `package.json`, run `pnpm build` and
+   `pnpm docs:examples`, update the version in the README (the install and first-run output,
+   and the pinned version in the code-scanning workflow), and move the `Unreleased` notes in
+   `CHANGELOG.md` under the new version.
+2. After it is merged, tag the merge commit, such as `git tag -a v0.2.0 -m 0.2.0`, and push
+   the tag. `.github/workflows/release.yml` checks that the tag matches `package.json`, runs
+   the checks and publishes to npm with trusted publishing and provenance. It skips a version
+   that is already on npm.
+3. Create the GitHub release from the tag, with the notes from `CHANGELOG.md`.

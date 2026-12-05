@@ -1,4 +1,4 @@
-Smart Contract Risk Analyzer v0.1.0
+Smart Contract Risk Analyzer v0.1.1
 Target: test/fixtures/plain-project
 Project type: plain (root: test/fixtures/plain-project)
 Analyzed files: 2 (2 entry files)
