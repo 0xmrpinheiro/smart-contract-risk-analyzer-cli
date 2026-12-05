@@ -9,11 +9,11 @@ endpoint.
 
 ![Standalone HTML report for the bundled example, showing finding counts and severity filters](docs/examples/report-preview.png)
 
-**Preview:** [Sample text report](docs/examples/plain-report.txt) ·
-[Sample JSON](docs/examples/plain-report.json) ·
-[HTML report source](docs/examples/plain-report.html). Download the HTML file
-and open it in a browser to use the severity filters. The samples are from a
-bundled test project, not a live deployment.
+**Preview:** [Sample HTML report](https://0xmrpinheiro.github.io/smart-contract-risk-analyzer-cli/examples/plain-report.html)
+(opens in the browser, with severity filters) ·
+[Sample text report](docs/examples/plain-report.txt) ·
+[Sample JSON](docs/examples/plain-report.json). The samples are from a bundled test
+project, not a live deployment.
 
 **Supported:** Node.js 22 (22.12 or newer) and 24 on Linux, macOS and Windows. CI tests
 each of these six combinations, and Node.js 22.12 on Linux. Building from source also needs pnpm 10.28.2.

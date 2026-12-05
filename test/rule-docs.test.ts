@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 
 import { describe, expect, test } from "vitest"
 
@@ -20,6 +20,14 @@ test("every rule has docs and examples, and every example belongs to a rule", ()
 	for (const rule of builtInRules) {
 		expect(rule.docs?.flags.length, rule.id).toBeGreaterThan(0)
 		expect(rule.docs?.ignores.length, rule.id).toBeGreaterThan(0)
+	}
+})
+
+test("the GitHub Pages index links every rule page", () => {
+	const index = readFileSync(new URL("../docs/index.md", import.meta.url), "utf8")
+
+	for (const rule of builtInRules) {
+		expect(index, rule.id).toContain(`(rules/${rule.id}.md)`)
 	}
 })
 
