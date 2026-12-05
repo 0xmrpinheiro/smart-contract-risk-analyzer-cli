@@ -4,6 +4,15 @@
 		"openzeppelin-contracts": {
 			"missing-access-control": 11
 		},
-		"solmate": {}
+		"solmate": {},
+		"uniswap-v3-core": {
+			"missing-access-control": 3
+		},
+		"safe-smart-account": {
+			"missing-access-control": 2
+		},
+		"uniswap-v4-core": {
+			"missing-access-control": 2
+		}
 	}
 }

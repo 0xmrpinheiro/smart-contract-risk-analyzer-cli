@@ -1,0 +1,87 @@
+{
+	"corpus": "uniswap-v3-core",
+	"sha": "e3589b192d0be27e100cd0daaf6c97204fdb1899",
+	"set": "held-out",
+	"note": "Labels say whether a finding of scra is useful to a reviewer. No label is a claim that the named project has a vulnerability.",
+	"sampleSeed": "scra-precision-v1",
+	"findings": [
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/UniswapV3Factory.sol",
+			"contract": "UniswapV3Factory",
+			"function": "createPool",
+			"ordinal": 1,
+			"line": 35,
+			"severity": "high",
+			"label": "intentional",
+			"reason": "Anyone may create a pool for an enabled fee tier; that is the design. The function only records the new pool."
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/UniswapV3Pool.sol",
+			"contract": "UniswapV3Pool",
+			"function": "initialize",
+			"ordinal": 1,
+			"line": 271,
+			"severity": "high",
+			"label": "intentional",
+			"reason": "Anyone may set the first price once (require(slot0.sqrtPriceX96 == 0)); permissionless pool start is the design."
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/UniswapV3Pool.sol",
+			"contract": "UniswapV3Pool",
+			"function": "mint",
+			"ordinal": 1,
+			"line": 457,
+			"severity": "medium",
+			"label": "intentional",
+			"reason": "Anyone may add liquidity; the caller pays through the mint callback and the balance check after it."
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/UniswapV3Pool.sol",
+			"contract": "UniswapV3Pool",
+			"function": "collect",
+			"ordinal": 1,
+			"line": 490,
+			"severity": "high",
+			"label": "wrong",
+			"reason": "Only collects tokens owed to the caller's own position: positions.get(msg.sender, tickLower, tickUpper)."
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/UniswapV3Pool.sol",
+			"contract": "UniswapV3Pool",
+			"function": "burn",
+			"ordinal": 1,
+			"line": 517,
+			"severity": "medium",
+			"label": "wrong",
+			"reason": "Only removes liquidity from the caller's own position (owner: msg.sender)."
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/UniswapV3Pool.sol",
+			"contract": "UniswapV3Pool",
+			"function": "swap",
+			"ordinal": 1,
+			"line": 596,
+			"severity": "high",
+			"label": "intentional",
+			"reason": "Anyone may trade and so move the price; the caller pays in the swap callback, checked by balance."
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/UniswapV3Pool.sol",
+			"contract": "UniswapV3Pool",
+			"function": "flash",
+			"ordinal": 1,
+			"line": 791,
+			"severity": "high",
+			"label": "wrong",
+			"reason": "The tokens must come back with a fee in the same call: require(balance0Before.add(fee0) <= balance0After)."
+		}
+	],
+	"resolved": []
+}
