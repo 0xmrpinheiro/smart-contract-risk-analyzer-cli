@@ -118,7 +118,19 @@ export interface RuleDefinition {
 	confidence: Confidence
 	category: string
 	remediation: string
+	/**
+	 * Text for docs/rules, written by `pnpm docs:rules`. The examples for it are in
+	 * test/fixtures/rule-examples/<id>, and the tests check them.
+	 */
+	docs?: RuleDocs
 	run: (context: AnalysisContext) => Finding[]
+}
+
+export interface RuleDocs {
+	/** What the rule reports, and how it picks the severity. */
+	flags: string[]
+	/** What it leaves alone on purpose, and what it is known to miss. */
+	ignores: string[]
 }
 
 export interface ResolvedImport {

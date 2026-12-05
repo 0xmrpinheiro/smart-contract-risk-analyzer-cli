@@ -4,22 +4,28 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    # Every Monday, so that new Node.js releases and new advisories show up without a push.
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   verify:
+    name: verify (${{ matrix.os }}, Node.js ${{ matrix.node }})
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ['22', '24']
         include:
+          # The oldest Node.js the README names.
           - os: ubuntu-latest
-            node: '22'
-          - os: windows-latest
-            node: '24'
+            node: '22.12'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,6 +35,7 @@ jobs:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
       - name: Install pnpm and dependencies
+        shell: bash
         run: |
           npm install --global pnpm@10.28.2
           pnpm install --frozen-lockfile
@@ -41,5 +48,99 @@ jobs:
         run: |
           pnpm docs:examples
           git diff --exit-code docs/examples
-      - name: Run the documented quickstart
-        run: node dist/index.js analyze test/fixtures/plain-project/contracts/SafeVault.sol --no-color --html tmp/scra-report.html --json tmp/scra-report.json
+      - name: Check that the rule pages and the rules table are up to date
+        shell: bash
+        run: |
+          pnpm docs:rules
+          git diff --exit-code docs/rules README.md
+          if [ -n "$(git status --porcelain docs/rules)" ]; then
+            git status --porcelain docs/rules
+            echo "pnpm docs:rules wrote files that are not committed."
+            exit 1
+          fi
+      - name: Check that packing builds the command
+        shell: bash
+        run: |
+          rm -rf dist
+          pnpm pack --pack-destination tmp/pack
+          tar -tzf tmp/pack/*.tgz | tee tmp/pack-files.txt
+          grep -qx 'package/dist/index.js' tmp/pack-files.txt
+          grep -qx 'package/LICENSE' tmp/pack-files.txt
+
+  quickstart:
+    name: quickstart (${{ matrix.os }}, Node.js ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ['22', '24']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      # The README starts with git clone and cd. A checkout of the commit under test stands in
+      # for them. The next steps copy the README commands, one per step, in the default shell
+      # (PowerShell on Windows).
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm install --global pnpm@10.28.2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node dist/index.js --version
+      - run: node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol
+      - run: node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol --html tmp/scra-report.html --json tmp/scra-report.json
+      - name: Check the version, the output and the exit codes that the README shows
+        shell: bash
+        run: |
+          test "$(node dist/index.js --version)" = "$(node -p "require('./package.json').version")"
+          test -s tmp/scra-report.html
+          test -s tmp/scra-report.json
+          node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol > tmp/first-run.txt
+          node scripts/check-first-run.mjs tmp/first-run.txt
+          set +e
+          node dist/index.js analyze test/fixtures/rule-examples/external-call-before-state-update/bad.sol --fail-on high > /dev/null
+          code=$?
+          set -e
+          echo "exit code with --fail-on high: $code"
+          test "$code" -eq 1
+
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm install --global pnpm@10.28.2
+      - name: Audit what users install (blocking)
+        run: pnpm audit --prod
+      - name: Audit the development tools too (report only)
+        continue-on-error: true
+        run: pnpm audit
+
+  all-checks-passed:
+    name: all checks passed
+    if: always()
+    needs: [verify, quickstart, audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if any needed job did not succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              exit 1
+            fi
+          done

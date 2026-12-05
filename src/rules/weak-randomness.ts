@@ -70,6 +70,18 @@ export const weakRandomnessRule: RuleDefinition = {
 	category: "entropy",
 	remediation:
 		"Use a verifiable randomness source or a commit-reveal design instead of block-derived entropy.",
+	docs: {
+		flags: [
+			"A block value (`block.timestamp`, `block.number`, `blockhash`, `block.prevrandao`, `block.difficulty`, `block.coinbase`, `block.gaslimit`) that is hashed, taken modulo, masked or mixed into a value that looks random.",
+			"The same through local variables. A block value stored in a variable with a name such as `random`, `seed` or `winner`, and a hashed block value in a function with such a name.",
+		],
+		ignores: [
+			"Deadlines and time windows, such as `block.timestamp >= endTime`.",
+			"Rounding a time, such as `t - (t % 1 days)`, and actions every N blocks, such as `block.number % 100 == 0`.",
+			"Names that only contain such a word inside another word.",
+			"Weak randomness inside inline assembly is mostly missed.",
+		],
+	},
 	run(context) {
 		const findings: Finding[] = []
 

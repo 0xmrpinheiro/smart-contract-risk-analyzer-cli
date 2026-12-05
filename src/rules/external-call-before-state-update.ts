@@ -21,6 +21,20 @@ export const externalCallBeforeStateUpdateRule: RuleDefinition = {
 	confidence: "medium",
 	category: "reentrancy",
 	remediation: "Apply checks-effects-interactions and update critical state before external calls.",
+	docs: {
+		flags: [
+			"A low-level `call` or `delegatecall` (also the old `call.value()` form and `call` in inline assembly) that is followed by a write to stored state. This is the usual reentrancy pattern.",
+			"The call or the write may be in the function, in an internal helper it uses, or in a modifier that runs after it.",
+			"Writes through storage pointers, nested and inherited mappings, `sstore` in assembly, and a call result stored straight into a state variable.",
+		],
+		ignores: [
+			"Writes that happen before the call (the checks-effects-interactions order).",
+			"Functions with a `nonReentrant` style modifier, or a lock variable that is checked and set before the call and reset after it.",
+			"`staticcall`, `send` and `transfer`, calls through a contract interface, and `safeTransfer` style helpers in a library.",
+			"Constructors, and branches that return before any write.",
+			"It looks at one function and the code it uses. It does not follow a call back into a different function of the contract (cross-function or read-only reentrancy).",
+		],
+	},
 	run(context) {
 		const findings: Finding[] = []
 

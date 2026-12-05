@@ -113,4 +113,17 @@ describe("cli", () => {
 		expect(exitCode).toBe(0)
 		expect(streams.stdout()).toContain("Built-in Rules")
 	})
+
+	test("the first run in README.md prints what the README shows", async () => {
+		const readme = (await fs.readFile("README.md", "utf8")).replaceAll("\r\n", "\n")
+		const section = readme.slice(readme.indexOf("## First run"))
+		const args = section.match(/```sh\nnode dist\/index\.js (.+)\n```/u)?.[1].split(" ") ?? []
+		const output = section.match(/<!-- first-run-output -->\n```text\n([\s\S]*?)```/u)?.[1]
+		const streams = createIo()
+
+		expect(args[0]).toBe("analyze")
+		expect(await runCli(args, streams.io)).toBe(0)
+		expect(streams.stdout()).toBe(output)
+		expect(await runCli([...args, "--fail-on", "high"], createIo().io)).toBe(1)
+	})
 })

@@ -40,6 +40,22 @@ export const missingAccessControlRule: RuleDefinition = {
 	category: "authorization",
 	remediation:
 		"Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.",
+	docs: {
+		flags: [
+			"A public or external function without an access check that lets anyone change a setting (owner, admin, fee, price, limit, pause switch, list of rights) or take ownership.",
+			"Moving funds or balances of an account that the caller chooses, sending the contract's funds to whoever calls, and minting.",
+			"A low-level call or `delegatecall` to an address the caller chooses, or a `selfdestruct` that anyone can reach.",
+			"An `_authorizeUpgrade` that checks nothing.",
+			"Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing, or a signature that is not compared with a stored signer.",
+			"When it is less sure, for example when only some paths have a check, or a sensitive call such as `_mint` goes to a base contract whose code was not found, the finding is medium with low confidence.",
+		],
+		ignores: [
+			"Functions with an access check, such as `require(msg.sender == owner)`, `onlyOwner`, a role check, or a valid signature or proof.",
+			"Paying the caller what is stored for the caller, taking funds from the caller, and other bookkeeping that only touches the caller's own entry.",
+			"Internal and private functions, libraries, view and pure functions, constructors and the fallback.",
+			"When the code of a modifier or base contract is missing, names such as `onlyOwner` count as checks. A list that anyone can join still counts as a check.",
+		],
+	},
 	run(context) {
 		const findings = []
 

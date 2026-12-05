@@ -1,0 +1,55 @@
+name: False positive
+description: scra reports code that is fine.
+title: 'False positive: <rule-id>'
+labels: ['false positive']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A small contract that shows the problem helps most.
+        Please remove anything private before you paste code.
+  - type: input
+    id: rule
+    attributes:
+      label: Rule id
+      description: The rule that reports the code, such as `missing-access-control`.
+    validations:
+      required: true
+  - type: textarea
+    id: contract
+    attributes:
+      label: Minimal contract
+      description: The smallest Solidity code that still gives the finding.
+      render: solidity
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      description: The exact command you ran.
+      placeholder: node dist/index.js analyze Example.sol
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: What scra printed. Add `--no-color` to get plain text.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why the code is fine
+      description: What makes this code correct, for example the check that the rule missed.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: scra version
+      description: The output of `node dist/index.js --version`, and the git commit if you built from source.
+    validations:
+      required: true

@@ -1,0 +1,56 @@
+name: Missed problem
+description: scra does not report a problem that one of its rules should find.
+title: 'Missed problem: <rule-id>'
+labels: ['missed problem']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A small contract that shows the problem helps most.
+        Please remove anything private before you paste code. To report a problem in scra
+        itself that could harm its users, use a private security report instead.
+  - type: input
+    id: rule
+    attributes:
+      label: Rule id
+      description: The rule that should report the code, such as `tx-origin-auth`, or "none" if no rule covers it.
+    validations:
+      required: true
+  - type: textarea
+    id: contract
+    attributes:
+      label: Minimal contract
+      description: The smallest Solidity code that has the problem.
+      render: solidity
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      description: The exact command you ran.
+      placeholder: node dist/index.js analyze Example.sol
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: What scra printed. Add `--no-color` to get plain text.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What can go wrong in this code, and which line should be reported.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: scra version
+      description: The output of `node dist/index.js --version`, and the git commit if you built from source.
+    validations:
+      required: true

@@ -14,6 +14,16 @@ export const selfdestructUsageRule: RuleDefinition = {
 	category: "destructive-operation",
 	remediation:
 		"Remove selfdestruct patterns unless the shutdown flow is intentionally designed and reviewed.",
+	docs: {
+		flags: [
+			"Every call to `selfdestruct` or `suicide`, also in inline assembly.",
+			"Critical when anyone can reach it. Medium when an access check guards every path to it.",
+		],
+		ignores: [
+			"Code that does not call `selfdestruct`.",
+			"It does not check who receives the ether. Since EIP-6780, `selfdestruct` deletes the code only in the transaction that created the contract; the finding still applies because the ether leaves.",
+		],
+	},
 	run(context) {
 		const findings: Finding[] = []
 

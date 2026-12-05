@@ -14,6 +14,19 @@ export const uncheckedLowLevelCallRule: RuleDefinition = {
 	category: "error-handling",
 	remediation:
 		"Capture and validate the return value of low-level calls before continuing execution.",
+	docs: {
+		flags: [
+			"A low-level `call`, `delegatecall`, `staticcall` or `send` whose result is thrown away.",
+			"A result whose success value is skipped, as in `(, bytes memory data) = target.call(...)`.",
+			"A success value stored in a local variable that is never read, or that is replaced before it is read.",
+		],
+		ignores: [
+			"Results that are read, for example in `require(ok)`, an `if`, or a `return`.",
+			"`transfer`, which reverts by itself, and `send` or `transfer` functions of other contracts.",
+			"Results stored into a struct field, a mapping or another place that the rule does not follow.",
+			"Ignored call results inside inline assembly are mostly missed.",
+		],
+	},
 	run(context) {
 		const findings: Finding[] = []
 
