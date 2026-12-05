@@ -179,8 +179,8 @@
         <div class="metrics">
           <article class="metric"><span class="label">Findings</span><div class="value">13</div></article>
           <article class="metric"><span class="label">Critical</span><div class="value">1</div></article>
-          <article class="metric"><span class="label">High</span><div class="value">10</div></article>
-          <article class="metric"><span class="label">Medium</span><div class="value">2</div></article>
+          <article class="metric"><span class="label">High</span><div class="value">5</div></article>
+          <article class="metric"><span class="label">Medium</span><div class="value">7</div></article>
           <article class="metric"><span class="label">Low</span><div class="value">0</div></article>
         </div>
       </section>
@@ -216,16 +216,6 @@
   </article>
 <article class="finding" data-severity="high">
     <header>
-      <strong>Low-level call before state update</strong>
-      <span class="severity">high</span>
-    </header>
-    <p class="rule-meta">external-call-before-state-update • reentrancy • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:20:23 • insecureWithdraw</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.insecureWithdraw makes a low-level call before it updates stored state.</p>
-    <p class="remediation"><strong>Suggested remediation:</strong> Apply checks-effects-interactions and update critical state before external calls.</p>
-  </article>
-<article class="finding" data-severity="high">
-    <header>
       <strong>Unchecked low-level call result</strong>
       <span class="severity">high</span>
     </header>
@@ -236,16 +226,6 @@
   </article>
 <article class="finding" data-severity="high">
     <header>
-      <strong>Missing access control on sensitive function</strong>
-      <span class="severity">high</span>
-    </header>
-    <p class="rule-meta">missing-access-control • authorization • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:25:5 • uncheckedPayout</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.uncheckedPayout makes a low-level call to an address that is not fixed, and no access check was found.</p>
-    <p class="remediation"><strong>Suggested remediation:</strong> Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.</p>
-  </article>
-<article class="finding" data-severity="high">
-    <header>
       <strong>Unchecked low-level call result</strong>
       <span class="severity">high</span>
     </header>
@@ -253,16 +233,6 @@
     <p class="location">contracts/VulnerableVault.sol:26:9 • uncheckedPayout</p>
     <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.uncheckedPayout ignores the result of a low-level call.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Capture and validate the return value of low-level calls before continuing execution.</p>
-  </article>
-<article class="finding" data-severity="high">
-    <header>
-      <strong>Missing access control on sensitive function</strong>
-      <span class="severity">high</span>
-    </header>
-    <p class="rule-meta">missing-access-control • authorization • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:29:5 • runPlugin</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.runPlugin makes a low-level delegatecall to an address that is not fixed, and no access check was found.</p>
-    <p class="remediation"><strong>Suggested remediation:</strong> Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.</p>
   </article>
 <article class="finding" data-severity="high">
     <header>
@@ -284,24 +254,44 @@
     <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.runPlugin ignores the result of a low-level call.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Capture and validate the return value of low-level calls before continuing execution.</p>
   </article>
-<article class="finding" data-severity="high">
+<article class="finding" data-severity="medium">
+    <header>
+      <strong>Low-level call before state update</strong>
+      <span class="severity">medium</span>
+    </header>
+    <p class="rule-meta">external-call-before-state-update • reentrancy • confidence medium</p>
+    <p class="location">contracts/VulnerableVault.sol:20:23 • insecureWithdraw</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.insecureWithdraw makes a low-level call before it updates stored state.</p>
+    <p class="remediation"><strong>Suggested remediation:</strong> Apply checks-effects-interactions and update critical state before external calls.</p>
+  </article>
+<article class="finding" data-severity="medium">
     <header>
       <strong>Missing access control on sensitive function</strong>
-      <span class="severity">high</span>
+      <span class="severity">medium</span>
+    </header>
+    <p class="rule-meta">missing-access-control • authorization • confidence medium</p>
+    <p class="location">contracts/VulnerableVault.sol:25:5 • uncheckedPayout</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.uncheckedPayout makes a low-level call to an address that is not fixed, and no access check was found.</p>
+    <p class="remediation"><strong>Suggested remediation:</strong> Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.</p>
+  </article>
+<article class="finding" data-severity="medium">
+    <header>
+      <strong>Missing access control on sensitive function</strong>
+      <span class="severity">medium</span>
+    </header>
+    <p class="rule-meta">missing-access-control • authorization • confidence medium</p>
+    <p class="location">contracts/VulnerableVault.sol:29:5 • runPlugin</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.runPlugin makes a low-level delegatecall to an address that is not fixed, and no access check was found.</p>
+    <p class="remediation"><strong>Suggested remediation:</strong> Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.</p>
+  </article>
+<article class="finding" data-severity="medium">
+    <header>
+      <strong>Missing access control on sensitive function</strong>
+      <span class="severity">medium</span>
     </header>
     <p class="rule-meta">missing-access-control • authorization • confidence medium</p>
     <p class="location">contracts/VulnerableVault.sol:33:5 • emergencyDestroy</p>
     <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.emergencyDestroy can run selfdestruct, and no access check was found.</p>
-    <p class="remediation"><strong>Suggested remediation:</strong> Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.</p>
-  </article>
-<article class="finding" data-severity="high">
-    <header>
-      <strong>Missing access control on sensitive function</strong>
-      <span class="severity">high</span>
-    </header>
-    <p class="rule-meta">missing-access-control • authorization • confidence medium</p>
-    <p class="location">contracts/VulnerableVault.sol:47:5 • setFee</p>
-    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.setFee changes balances for any address, and no access check was found.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.</p>
   </article>
 <article class="finding" data-severity="medium">
@@ -323,6 +313,16 @@
     <p class="location">contracts/VulnerableVault.sol:42:9 • airdrop</p>
     <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.airdrop contains a loop whose end depends on stored state.</p>
     <p class="remediation"><strong>Suggested remediation:</strong> Bound loop sizes, batch work, or move untrusted iteration out of state-changing paths.</p>
+  </article>
+<article class="finding" data-severity="medium">
+    <header>
+      <strong>Missing access control on sensitive function</strong>
+      <span class="severity">medium</span>
+    </header>
+    <p class="rule-meta">missing-access-control • authorization • confidence medium</p>
+    <p class="location">contracts/VulnerableVault.sol:47:5 • setFee</p>
+    <p class="message"><strong>Why it matters:</strong> Function VulnerableVault.setFee changes balances for any address, and no access check was found.</p>
+    <p class="remediation"><strong>Suggested remediation:</strong> Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.</p>
   </article>
   </section>
       <section class="limitations">

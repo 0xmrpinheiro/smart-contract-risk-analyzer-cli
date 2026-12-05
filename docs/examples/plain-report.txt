@@ -2,7 +2,7 @@ Smart Contract Risk Analyzer v0.1.0
 Target: test/fixtures/plain-project
 Project type: plain (root: test/fixtures/plain-project)
 Analyzed files: 2 (2 entry files)
-Severity summary: critical 1 | high 10 | medium 2 | low 0
+Severity summary: critical 1 | high 5 | medium 7 | low 0
 
 VulnerableVault
   [CRITICAL] selfdestruct usage - contracts/VulnerableVault.sol:34:9
@@ -15,31 +15,16 @@ VulnerableVault
     Function: insecureWithdraw
     Message: Function VulnerableVault.insecureWithdraw relies on tx.origin, which a malicious contract can pass through.
     Remediation: Use msg.sender or explicit role checks instead of tx.origin for access control.
-  [HIGH] Low-level call before state update - contracts/VulnerableVault.sol:20:23
-    Rule: external-call-before-state-update
-    Function: insecureWithdraw
-    Message: Function VulnerableVault.insecureWithdraw makes a low-level call before it updates stored state.
-    Remediation: Apply checks-effects-interactions and update critical state before external calls.
   [HIGH] Unchecked low-level call result - contracts/VulnerableVault.sol:20:23
     Rule: unchecked-low-level-call
     Function: insecureWithdraw
     Message: Function VulnerableVault.insecureWithdraw stores the result of a low-level call in ok but never checks it.
     Remediation: Capture and validate the return value of low-level calls before continuing execution.
-  [HIGH] Missing access control on sensitive function - contracts/VulnerableVault.sol:25:5
-    Rule: missing-access-control
-    Function: uncheckedPayout
-    Message: Function VulnerableVault.uncheckedPayout makes a low-level call to an address that is not fixed, and no access check was found.
-    Remediation: Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.
   [HIGH] Unchecked low-level call result - contracts/VulnerableVault.sol:26:9
     Rule: unchecked-low-level-call
     Function: uncheckedPayout
     Message: Function VulnerableVault.uncheckedPayout ignores the result of a low-level call.
     Remediation: Capture and validate the return value of low-level calls before continuing execution.
-  [HIGH] Missing access control on sensitive function - contracts/VulnerableVault.sol:29:5
-    Rule: missing-access-control
-    Function: runPlugin
-    Message: Function VulnerableVault.runPlugin makes a low-level delegatecall to an address that is not fixed, and no access check was found.
-    Remediation: Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.
   [HIGH] delegatecall usage - contracts/VulnerableVault.sol:30:9
     Rule: delegatecall-usage
     Function: runPlugin
@@ -50,15 +35,25 @@ VulnerableVault
     Function: runPlugin
     Message: Function VulnerableVault.runPlugin ignores the result of a low-level call.
     Remediation: Capture and validate the return value of low-level calls before continuing execution.
-  [HIGH] Missing access control on sensitive function - contracts/VulnerableVault.sol:33:5
+  [MEDIUM] Low-level call before state update - contracts/VulnerableVault.sol:20:23
+    Rule: external-call-before-state-update
+    Function: insecureWithdraw
+    Message: Function VulnerableVault.insecureWithdraw makes a low-level call before it updates stored state.
+    Remediation: Apply checks-effects-interactions and update critical state before external calls.
+  [MEDIUM] Missing access control on sensitive function - contracts/VulnerableVault.sol:25:5
+    Rule: missing-access-control
+    Function: uncheckedPayout
+    Message: Function VulnerableVault.uncheckedPayout makes a low-level call to an address that is not fixed, and no access check was found.
+    Remediation: Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.
+  [MEDIUM] Missing access control on sensitive function - contracts/VulnerableVault.sol:29:5
+    Rule: missing-access-control
+    Function: runPlugin
+    Message: Function VulnerableVault.runPlugin makes a low-level delegatecall to an address that is not fixed, and no access check was found.
+    Remediation: Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.
+  [MEDIUM] Missing access control on sensitive function - contracts/VulnerableVault.sol:33:5
     Rule: missing-access-control
     Function: emergencyDestroy
     Message: Function VulnerableVault.emergencyDestroy can run selfdestruct, and no access check was found.
-    Remediation: Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.
-  [HIGH] Missing access control on sensitive function - contracts/VulnerableVault.sol:47:5
-    Rule: missing-access-control
-    Function: setFee
-    Message: Function VulnerableVault.setFee changes balances for any address, and no access check was found.
     Remediation: Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.
   [MEDIUM] Timestamp or block value used as randomness - contracts/VulnerableVault.sol:38:16
     Rule: weak-randomness
@@ -70,13 +65,18 @@ VulnerableVault
     Function: airdrop
     Message: Function VulnerableVault.airdrop contains a loop whose end depends on stored state.
     Remediation: Bound loop sizes, batch work, or move untrusted iteration out of state-changing paths.
+  [MEDIUM] Missing access control on sensitive function - contracts/VulnerableVault.sol:47:5
+    Rule: missing-access-control
+    Function: setFee
+    Message: Function VulnerableVault.setFee changes balances for any address, and no access check was found.
+    Remediation: Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.
 
 Triggered rules:
 - selfdestruct-usage (critical, 1 findings)
 - delegatecall-usage (high, 1 findings)
-- external-call-before-state-update (high, 1 findings)
-- missing-access-control (high, 4 findings)
 - tx-origin-auth (high, 1 findings)
 - unchecked-low-level-call (high, 3 findings)
+- external-call-before-state-update (medium, 1 findings)
+- missing-access-control (medium, 4 findings)
 - unbounded-storage-loop (medium, 1 findings)
 - weak-randomness (medium, 1 findings)

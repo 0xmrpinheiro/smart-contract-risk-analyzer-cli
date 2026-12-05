@@ -45,7 +45,7 @@ contract Shop {
 | Line | Rule | Severity | Message |
 | --- | --- | --- | --- |
 | 6 | `selfdestruct-usage` | critical | Function Shop.close uses selfdestruct, which sends the whole ether balance away. Since EIP-6780 it deletes the code only in the transaction that created the contract. |
-| 5 | `missing-access-control` | high | Function Shop.close can run selfdestruct, and no access check was found. |
+| 5 | `missing-access-control` | medium | Function Shop.close can run selfdestruct, and no access check was found. |
 
 The same code also matches another rule, so its finding is listed too.
 

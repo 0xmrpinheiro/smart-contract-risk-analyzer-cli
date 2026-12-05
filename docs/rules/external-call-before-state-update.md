@@ -6,7 +6,7 @@ Flags functions that make a low-level call and change stored state afterwards.
 
 | Default severity | Confidence | Category |
 | --- | --- | --- |
-| high | medium | reentrancy |
+| medium | medium | reentrancy |
 
 These are the defaults. When the rule rates a finding differently, the list below says so.
 Findings with `low` confidence never change the exit code.
@@ -57,7 +57,7 @@ contract Bank {
 
 | Line | Rule | Severity | Message |
 | --- | --- | --- | --- |
-| 13 | `external-call-before-state-update` | high | Function Bank.withdraw makes a low-level call before it updates stored state. |
+| 13 | `external-call-before-state-update` | medium | Function Bank.withdraw makes a low-level call before it updates stored state. |
 
 Run it yourself after `pnpm build`:
 
