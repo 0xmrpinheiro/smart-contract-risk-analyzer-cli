@@ -9,7 +9,7 @@ commit, runs the built CLI with `--format json`, and joins every finding to a ha
 **No label on this page is a vulnerability claim about the named project.** The projects are well
 reviewed. A label only says whether a `scra` finding would help a reviewer of that code.
 
-- Tool: `scra` 0.1.0, commit `9bbc9c586127a8ad9c8e121c491b836d95b972b2`
+- Tool: `scra` 0.1.0, commit `b86ab915afca5eeac28e1b3aac57f18aaf081a00`
 - Rules frozen at commit `bf5a8002dbf472b0bf8c17b84a93a5976d3bf4d5` on 2026-12-05
 - Held-out set labelled once, after the freeze, on 2026-12-05
 - Rule changes after the freeze: 1 commit(s) (see [Changes after the freeze](#changes-after-the-freeze))
@@ -44,14 +44,23 @@ node benchmarks/precision/run.mjs check --work <same folder>
 
 ## Second labelling of the held-out set
 
-A second labeller labelled the 27 held-out findings blind: from the rule, path, contract, function, line and severity, without the published labels or reasons. The two labellings agree on 21 of 27 findings. Actionable: 0 in the published labels, 0 in the second labelling, so the publish criterion below gives the same result with either. They differ on 6 findings. In each of them, one labeller said intentional and the other said wrong:
+A second labeller labelled the 27 held-out findings blind: from the rule, path, contract, function, line and severity, without the published labels or reasons. The two labellings agree on 21 of 27 findings.
 
-- uniswap-v3-core: `UniswapV3Pool.flash`
-- uniswap-v4-core: `PoolManager.modifyLiquidity`
-- uniswap-v4-core: `PoolManager.swap`
-- uniswap-v4-core: `PoolManager.donate`
-- uniswap-v4-core: `PoolManager.take`
-- uniswap-v4-core: `PoolManager.mint`
+| Labelling | Actionable | Intentional | Wrong |
+| --- | --- | --- | --- |
+| Published | 0 | 20 | 7 |
+| Second | 0 | 20 | 7 |
+
+Neither labelling has an actionable finding, so the publish criterion below gives the same result with either. They differ on 6 findings:
+
+| Corpus | Function | Published label | Second label |
+| --- | --- | --- | --- |
+| uniswap-v3-core | `UniswapV3Pool.flash` | wrong | intentional |
+| uniswap-v4-core | `PoolManager.take` | wrong | intentional |
+| uniswap-v4-core | `PoolManager.mint` | wrong | intentional |
+| uniswap-v4-core | `PoolManager.modifyLiquidity` | intentional | wrong |
+| uniswap-v4-core | `PoolManager.swap` | intentional | wrong |
+| uniswap-v4-core | `PoolManager.donate` | intentional | wrong |
 
 The published labels were not changed.
 
