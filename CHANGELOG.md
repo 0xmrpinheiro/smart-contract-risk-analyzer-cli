@@ -1,9 +1,13 @@
 # Changes
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). No version has
-been released yet: there is no git tag and no npm package. `package.json` says `0.1.0`.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each version
+is a git tag with a GitHub release. There is no npm package.
 
 ## Unreleased
+
+## 0.1.0 - 2026-12-05
+
+The first release.
 
 ### Added
 
