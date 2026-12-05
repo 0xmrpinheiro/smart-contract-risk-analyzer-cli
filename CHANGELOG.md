@@ -22,6 +22,14 @@ been released yet: there is no git tag and no npm package. `package.json` says `
 
 ### Changed
 
+- `missing-access-control` no longer reports two kinds of checked functions that it reported
+  before. A check of the caller inside a loop body now covers what that body does, as in
+  `for (..) { _burn(id, msg.sender); token.transfer(to, id); }`. A test that the caller is not
+  zero no longer hides the rest of a condition, as in OpenZeppelin's
+  `auth != address(0) && owner != auth && ..`. Both were found by the precision benchmark.
+- Before Solidity 0.5, `var x = s[k]` made `x` point into storage when `s[k]` is a struct,
+  array or mapping. The rules now read it that way, so `external-call-before-state-update`
+  reports a write through such a `var` after a low-level call.
 - `--version` prints the version from `package.json`. Before, it was a copy in the code.
 - The development tools are newer: vitest 5, vite 8, tsup 9 and tsx 4.23. `pnpm audit`
   reports no known advisories. The runtime dependencies did not change.
