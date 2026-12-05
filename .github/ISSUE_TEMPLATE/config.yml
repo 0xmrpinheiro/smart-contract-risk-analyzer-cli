@@ -2,4 +2,4 @@ blank_issues_enabled: true
 contact_links:
   - name: Report a security problem in scra
     url: https://github.com/0xmrpinheiro/smart-contract-risk-analyzer-cli/security/advisories/new
-    about: Report problems in scra itself that could harm its users privately, not in a public issue.
+    about: Report a problem in scra that could harm its users in private, not in a public issue.

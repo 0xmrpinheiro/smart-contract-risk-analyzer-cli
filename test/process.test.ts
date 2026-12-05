@@ -177,7 +177,7 @@ describe("general flags", () => {
 	test("package.json builds before packing and names the Node.js versions", async () => {
 		const manifest = JSON.parse(await fs.readFile("package.json", "utf8"))
 		expect(manifest.scripts.prepack).toBe("tsup")
-		expect(manifest.engines).toEqual({ node: ">=22" })
+		expect(manifest.engines).toEqual({ node: ">=22.12" })
 		expect(manifest.license).toBe("GPL-3.0-or-later")
 	})
 

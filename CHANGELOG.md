@@ -14,9 +14,9 @@ been released yet: there is no git tag and no npm package. `package.json` says `
 - A "First run" section in the README. CI checks that its output stays the same.
 - Issue forms for false positives and missed problems, and a link for private security
   reports.
-- CI runs on Linux, macOS and Windows with Node.js 22 and 24, runs the README commands,
-  audits the dependencies, and runs every week. One job, `all checks passed`, needs all
-  the others.
+- CI runs on Linux, macOS and Windows with Node.js 22 and 24, and on Linux with Node.js
+  22.12. It runs the README commands, audits the dependencies, and runs every week. One
+  job, `all checks passed`, needs all the others.
 - Dependabot updates for npm packages and GitHub Actions, once a week, in groups.
 - `prepack` builds the command, so a packed package always has `dist`.
 
@@ -28,7 +28,10 @@ been released yet: there is no git tag and no npm package. `package.json` says `
 - `LICENSE` now holds the full text of the GNU GPL version 3. The license is still
   `GPL-3.0-or-later`.
 - The README is rebuilt around what the tool flags, its limits, installing from source,
-  a first run, and the supported Node.js versions. The parser timings were measured again.
+  a first run, and the supported Node.js versions. The note on parser speed now names the
+  slow case, deeply nested round brackets.
+- Node.js 22.12 or newer is required. Before, `engines` said 22, but the build fails on
+  22.0.
 
 ### Changes on main since the first scaffold
 
@@ -44,7 +47,7 @@ What is new:
 - A config file (`scra.config.json`), suppression comments, and the flags `--strict`,
   `--disable`, `--exclude`, `--include-deps`, `--config`, `--no-config` and `--version`.
 - `NO_COLOR`, `FORCE_COLOR` and `SCRA_DEBUG`.
-- Sample reports in `docs/examples`, checked in CI.
+- CI checks that the sample reports in `docs/examples` are up to date.
 
 Check your CI first:
 

@@ -15,8 +15,8 @@ endpoint.
 and open it in a browser to use the severity filters. The samples are from a
 bundled test project, not a live deployment.
 
-**Supported:** Node.js 22 and 24 on Linux, macOS and Windows. CI tests each of these six
-combinations. Building from source also needs pnpm 10.28.2.
+**Supported:** Node.js 22 (22.12 or newer) and 24 on Linux, macOS and Windows. CI tests
+each of these six combinations, and Node.js 22.12 on Linux. Building from source also needs pnpm 10.28.2.
 
 ## What it flags
 
@@ -61,6 +61,11 @@ pnpm install --frozen-lockfile
 pnpm build
 node dist/index.js --version
 ```
+
+On Windows, if PowerShell says that running scripts is disabled, run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or type `npm.cmd` and
+`pnpm.cmd` instead of `npm` and `pnpm`. On Linux, if `npm install --global` fails with
+EACCES, install Node.js with a version manager such as nvm.
 
 The last command prints `0.1.0`. `pnpm install` may say that it ignored build scripts;
 the build does not need them. Installing needs an internet connection; analyzing local
@@ -287,8 +292,9 @@ Some rules rely on names, because source code alone does not say who is trusted:
 The cases in [test/cases](test/cases/README.md) show what is reported today. Those marked
 `gap` are known mistakes.
 
-The parser is a third-party library. It is slow on deeply nested brackets: in a test run,
-100 levels took about 8 seconds and 400 levels about two minutes. Code that is nested about
+The parser is a third-party library. It is slow on deeply nested round brackets, such as
+`((((x))))`: on one machine, 100 levels took about 10 seconds and 400 levels about two
+minutes. Code that is nested about
 a thousand levels deep may take many minutes or not be analyzed at all, and the output
 says so. A file must be UTF-8; other encodings may not parse.
 

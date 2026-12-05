@@ -40,6 +40,6 @@ pnpm docs:rules
 ## Continuous integration
 
 CI runs on pull requests, pushes to `main`, and once a week. It runs on Linux, macOS and
-Windows with Node.js 22 and 24. It checks lint, types, tests, the source build, the
+Windows with Node.js 22 and 24, and on Linux with Node.js 22.12. It checks lint, types, tests, the source build, the
 packed package, the sample reports, the rule pages, and the README commands. It audits the
 dependencies. The `all checks passed` job needs all the others. CI does not publish to npm.
