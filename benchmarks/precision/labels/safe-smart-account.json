@@ -13,6 +13,7 @@
 			"ordinal": 1,
 			"line": 42,
 			"severity": "high",
+			"message": "Function SimulateTxAccessor.simulate makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "intentional",
 			"reason": "onlyDelegateCall: meant to run inside a Safe through simulateAndRevert, which always reverts."
 		},
@@ -24,6 +25,7 @@
 			"ordinal": 1,
 			"line": 31,
 			"severity": "high",
+			"message": "Function Executor.execute uses delegatecall, which can expose storage and execution-context risk.",
 			"label": "intentional",
 			"reason": "Internal executor for owner-approved Safe transactions; the DelegateCall operation is a documented Safe feature."
 		},
@@ -35,6 +37,7 @@
 			"ordinal": 1,
 			"line": 154,
 			"severity": "low",
+			"message": "Function OwnerManager.getOwners contains a loop whose end depends on stored state.",
 			"label": "intentional",
 			"reason": "View function over the owner list, which only owners can grow."
 		},
@@ -46,6 +49,7 @@
 			"ordinal": 1,
 			"line": 43,
 			"severity": "critical",
+			"message": "Function StorageAccessible.simulateAndRevert uses delegatecall, which can expose storage and execution-context risk.",
 			"label": "intentional",
 			"reason": "Anyone can delegatecall any code, but the assembly always ends in revert, so no state change stays."
 		},
@@ -57,6 +61,7 @@
 			"ordinal": 1,
 			"line": 30,
 			"severity": "high",
+			"message": "Function MultiSend.multiSend makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "intentional",
 			"reason": "A batch helper that reverts unless called by delegatecall; the calling Safe decides who may use it."
 		},
@@ -68,6 +73,7 @@
 			"ordinal": 1,
 			"line": 60,
 			"severity": "high",
+			"message": "Function MultiSend.multiSend uses delegatecall, which can expose storage and execution-context risk.",
 			"label": "intentional",
 			"reason": "Batched delegatecall is the documented purpose of MultiSend, used by delegatecall from a Safe."
 		},
@@ -79,6 +85,7 @@
 			"ordinal": 1,
 			"line": 25,
 			"severity": "high",
+			"message": "Function MultiSendCallOnly.multiSend makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "intentional",
 			"reason": "A stateless batch helper that holds no funds; it is meant to be delegatecalled by a Safe, which checks owners."
 		},
@@ -90,6 +97,7 @@
 			"ordinal": 1,
 			"line": 42,
 			"severity": "high",
+			"message": "Function SafeProxy.fallback uses delegatecall, which can expose storage and execution-context risk.",
 			"label": "intentional",
 			"reason": "Proxy fallback: delegatecall to the singleton is the purpose of the contract."
 		},
@@ -101,6 +109,7 @@
 			"ordinal": 1,
 			"line": 139,
 			"severity": "high",
+			"message": "Function Safe.execTransaction makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "wrong",
 			"reason": "checkSignatures(txHash, ..) requires threshold signatures of the owners before the call."
 		},
@@ -112,6 +121,7 @@
 			"ordinal": 1,
 			"line": 32,
 			"severity": "high",
+			"message": "Function SafeL2.execTransaction makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "wrong",
 			"reason": "Calls Safe.execTransaction, which requires threshold owner signatures through checkSignatures."
 		}

@@ -13,6 +13,7 @@
 			"ordinal": 1,
 			"line": 239,
 			"severity": "high",
+			"message": "Function AccessManager.grantRole changes members, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
 		},
@@ -24,6 +25,7 @@
 			"ordinal": 1,
 			"line": 244,
 			"severity": "high",
+			"message": "Function AccessManager.revokeRole changes members for any address, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
 		},
@@ -35,6 +37,7 @@
 			"ordinal": 1,
 			"line": 257,
 			"severity": "high",
+			"message": "Function AccessManager.setRoleAdmin changes admin, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
 		},
@@ -46,6 +49,7 @@
 			"ordinal": 1,
 			"line": 262,
 			"severity": "high",
+			"message": "Function AccessManager.setRoleGuardian changes guardian, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
 		},
@@ -57,6 +61,7 @@
 			"ordinal": 1,
 			"line": 380,
 			"severity": "high",
+			"message": "Function AccessManager.setTargetFunctionRole changes allowedRoles, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
 		},
@@ -68,6 +73,7 @@
 			"ordinal": 1,
 			"line": 424,
 			"severity": "high",
+			"message": "Function AccessManager.setTargetClosed changes closed for any address, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
 		},
@@ -79,6 +85,7 @@
 			"ordinal": 1,
 			"line": 528,
 			"severity": "high",
+			"message": "Function AccessManager.execute makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "The only write after the call restores the saved _executionId marker; the caller check and schedule use happen before the call."
 		},
@@ -90,6 +97,7 @@
 			"ordinal": 1,
 			"line": 234,
 			"severity": "medium",
+			"message": "Function ERC7579Utils._delegatecall uses delegatecall, which can expose storage and execution-context risk.",
 			"label": "intentional",
 			"reason": "Private helper for the ERC-7579 delegatecall execution mode; the account decides who may execute."
 		},
@@ -101,6 +109,7 @@
 			"ordinal": 1,
 			"line": 167,
 			"severity": "low",
+			"message": "Function GovernorTimelockAccess.proposalExecutionPlan contains a loop whose end depends on stored state.",
 			"label": "intentional",
 			"reason": "View function; the loop runs once per proposal operation, a count fixed when the proposal was made."
 		},
@@ -112,6 +121,7 @@
 			"ordinal": 1,
 			"line": 222,
 			"severity": "medium",
+			"message": "Function Governor._checkGovernance contains a loop whose end depends on stored state.",
 			"label": "intentional",
 			"reason": "Pops the governance call queue until it finds the expected call and reverts when the queue is empty; the queue only holds calls of the executing proposal."
 		},
@@ -123,6 +133,7 @@
 			"ordinal": 1,
 			"line": 395,
 			"severity": "high",
+			"message": "Function Governor.execute (inherited by GovernorPreventLateQuorum) makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "wrong",
 			"reason": "Targets, values and calldata are hashed into proposalId and _validateStateBitmap requires that proposal to have passed (and be queued if needed); the check was not recognised."
 		},
@@ -134,6 +145,7 @@
 			"ordinal": 1,
 			"line": 421,
 			"severity": "high",
+			"message": "Function Governor.execute (inherited by GovernorPreventLateQuorum) makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "The proposal is marked executed before the calls; the write after them only clears the governance call queue."
 		},
@@ -145,6 +157,7 @@
 			"ordinal": 1,
 			"line": 356,
 			"severity": "high",
+			"message": "Function TimelockController.execute makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready."
 		},
@@ -156,6 +169,7 @@
 			"ordinal": 1,
 			"line": 366,
 			"severity": "high",
+			"message": "Function TimelockController.execute makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "_afterCall marks the operation done after the call and first re-checks it is ready, so a re-entered second run reverts."
 		},
@@ -167,6 +181,7 @@
 			"ordinal": 1,
 			"line": 383,
 			"severity": "high",
+			"message": "Function TimelockController.executeBatch makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready."
 		},
@@ -178,6 +193,7 @@
 			"ordinal": 1,
 			"line": 401,
 			"severity": "high",
+			"message": "Function TimelockController.executeBatch makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "_afterCall marks the operation done after the calls and first re-checks it is ready, so a re-entered second run reverts."
 		},
@@ -189,6 +205,7 @@
 			"ordinal": 1,
 			"line": 31,
 			"severity": "high",
+			"message": "Function Proxy._delegate uses delegatecall, which can expose storage and execution-context risk.",
 			"label": "intentional",
 			"reason": "The core of every proxy: delegatecall to the implementation is the purpose of the contract."
 		},
@@ -200,6 +217,7 @@
 			"ordinal": 1,
 			"line": 88,
 			"severity": "high",
+			"message": "Function UUPSUpgradeable.upgradeToAndCall (inherited by UUPSUpgradeableMock) changes value, and no access check was found.",
 			"label": "intentional",
 			"reason": "Reported only through UUPSUpgradeableMock (excluded mocks folder), whose empty _authorizeUpgrade is a test mock; the library leaves the check to the inheriting contract."
 		},
@@ -211,6 +229,7 @@
 			"ordinal": 1,
 			"line": 142,
 			"severity": "high",
+			"message": "Function ERC20.transferFrom (inherited by ERC20TemporaryApproval) changes _balances for any address, and no access check was found.",
 			"label": "wrong",
 			"reason": "_spendAllowance still requires an allowance; ERC20TemporaryApproval only adds a transient allowance that the owner set, which the tool does not read."
 		},
@@ -222,6 +241,7 @@
 			"ordinal": 1,
 			"line": 105,
 			"severity": "high",
+			"message": "Function ERC20FlashMint.flashLoan changes _balances for any address, and no access check was found.",
 			"label": "wrong",
 			"reason": "The receiver must return the ERC-3156 magic value and approve repayment; _spendAllowance on the receiver then burns the loan plus fee."
 		},
@@ -233,6 +253,7 @@
 			"ordinal": 1,
 			"line": 76,
 			"severity": "high",
+			"message": "Function LowLevelCall.delegatecallNoReturn uses delegatecall, which can expose storage and execution-context risk.",
 			"label": "intentional",
 			"reason": "A low-level call helper library; delegatecall to the target its caller passes is the documented purpose."
 		},
@@ -244,6 +265,7 @@
 			"ordinal": 1,
 			"line": 90,
 			"severity": "medium",
+			"message": "Function LowLevelCall.delegatecallReturn64Bytes uses delegatecall, which can expose storage and execution-context risk.",
 			"label": "intentional",
 			"reason": "A low-level call helper library; delegatecall to the target its caller passes is the documented purpose."
 		},
@@ -255,6 +277,7 @@
 			"ordinal": 1,
 			"line": 26,
 			"severity": "medium",
+			"message": "Function SimulateCall.simulateCall uses delegatecall, which can expose storage and execution-context risk.",
 			"label": "intentional",
 			"reason": "Delegatecalls a simulator that SimulateCall deploys itself with fixed code, to run a call and undo it."
 		},
@@ -266,6 +289,7 @@
 			"ordinal": 1,
 			"line": 136,
 			"severity": "medium",
+			"message": "Function EnumerableSet._clear contains a loop whose end depends on stored state.",
 			"label": "intentional",
 			"reason": "Clearing a set has to touch every element; the library documents that the cost grows with the set."
 		},
@@ -277,6 +301,7 @@
 			"ordinal": 1,
 			"line": 762,
 			"severity": "medium",
+			"message": "Function EnumerableSet.clear contains a loop whose end depends on stored state.",
 			"label": "intentional",
 			"reason": "Clearing a set has to touch every element; the library documents that the cost grows with the set."
 		},
@@ -288,6 +313,7 @@
 			"ordinal": 2,
 			"line": 923,
 			"severity": "medium",
+			"message": "Function EnumerableSet.clear contains a loop whose end depends on stored state.",
 			"label": "intentional",
 			"reason": "Clearing a set has to touch every element; the library documents that the cost grows with the set."
 		},
@@ -299,6 +325,7 @@
 			"ordinal": 1,
 			"line": 153,
 			"severity": "medium",
+			"message": "Function MerkleTree.push contains a loop whose end depends on stored state.",
 			"label": "intentional",
 			"reason": "Loops once per tree level; the depth is set in setup and is at most 255 levels."
 		},
@@ -310,6 +337,7 @@
 			"ordinal": 1,
 			"line": 235,
 			"severity": "medium",
+			"message": "Function MerkleTree.update contains a loop whose end depends on stored state.",
 			"label": "intentional",
 			"reason": "Loops once per tree level; the depth is set in setup and is at most 255 levels."
 		}
