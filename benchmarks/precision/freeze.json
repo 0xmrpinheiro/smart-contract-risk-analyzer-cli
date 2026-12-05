@@ -1,0 +1,5 @@
+{
+	"note": "The rules were frozen at this commit before the held-out set was run. Do not tune rules on held-out findings.",
+	"toolCommit": "bf5a8002dbf472b0bf8c17b84a93a5976d3bf4d5",
+	"frozenOn": "2026-12-05"
+}
