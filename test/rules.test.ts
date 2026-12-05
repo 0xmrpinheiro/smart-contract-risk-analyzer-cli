@@ -50,18 +50,18 @@ describe("fixtures", () => {
 				.sort((left, right) => Number.parseInt(left) - Number.parseInt(right)),
 		).toEqual([
 			"19 tx-origin-auth high",
-			"20 external-call-before-state-update high",
 			"20 unchecked-low-level-call high",
-			"25 missing-access-control high",
+			"20 external-call-before-state-update medium",
+			"25 missing-access-control medium",
 			"26 unchecked-low-level-call high",
-			"29 missing-access-control high",
+			"29 missing-access-control medium",
 			"30 delegatecall-usage high",
 			"30 unchecked-low-level-call high",
-			"33 missing-access-control high",
+			"33 missing-access-control medium",
 			"34 selfdestruct-usage critical",
 			"38 weak-randomness medium",
 			"42 unbounded-storage-loop medium",
-			"47 missing-access-control high",
+			"47 missing-access-control medium",
 		])
 	})
 
@@ -301,7 +301,7 @@ function k(uint256 f) external { if (msg.sender == owner) { fee = f; } } }`,
 	[
 		"a hidden mint in a base that was not found is only a hint",
 		"contract T is Missing {\nfunction mint(address to, uint256 a) external { _mint(to, a); }\nfunction burn(uint256 a) external { _burn(msg.sender, a); } }",
-		["2:medium"],
+		["2:low"],
 	],
 	[
 		"libraries, views, constructors, fallback and open bookkeeping",

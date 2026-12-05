@@ -34,7 +34,12 @@ describe("command line", () => {
 	})
 
 	test("--min-severity hides findings, but --fail-on still counts them", async () => {
-		const result = await run({ "a.sol": WARN }, ["--min-severity", "critical", "--fail-on", "high"])
+		const result = await run({ "a.sol": WARN }, [
+			"--min-severity",
+			"critical",
+			"--fail-on",
+			"medium",
+		])
 		expect(result).toMatchObject({ code: 1, ids: [] })
 	})
 
@@ -119,12 +124,12 @@ describe("config file", () => {
 		const off = { rules: { "selfdestruct-usage": "off" } }
 		expect((await run(config(off), [])).ids).toEqual(["a.sol missing-access-control"])
 
-		const lower = { rules: { "selfdestruct-usage": { severity: "low" } }, minSeverity: "high" }
+		const lower = { rules: { "selfdestruct-usage": { severity: "low" } }, minSeverity: "medium" }
 		expect(await run(config(lower), [])).toMatchObject({
 			code: 0,
 			ids: ["a.sol missing-access-control"],
 		})
-		expect((await run(config({ ...lower, failOn: "high" }), [])).code).toBe(1)
+		expect((await run(config({ ...lower, failOn: "medium" }), [])).code).toBe(1)
 		expect((await run(config({ exclude: ["*.sol"] }), [])).ids).toEqual([])
 	})
 

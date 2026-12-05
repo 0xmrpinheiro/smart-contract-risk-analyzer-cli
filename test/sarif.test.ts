@@ -166,13 +166,17 @@ describe("sarif report", () => {
 				tags: ["security", "execution-context"],
 				precision: "high",
 				"problem.severity": "error",
-				"security-severity": "9.5",
+				"security-severity": "8.0",
 			},
 		})
 		expect(rules.get("missing-access-control")?.properties).toMatchObject({
 			precision: "medium",
+			"problem.severity": "warning",
+			"security-severity": "5.5",
+		})
+		expect(rules.get("selfdestruct-usage")?.properties).toMatchObject({
 			"problem.severity": "error",
-			"security-severity": "8.0",
+			"security-severity": "9.5",
 		})
 		expect(rules.get("weak-randomness")).toMatchObject({
 			defaultConfiguration: { level: "warning" },
@@ -190,22 +194,24 @@ describe("sarif report", () => {
 	})
 
 	test("a finding rated below its rule's default gets a rule id for that severity", async () => {
-		const { result } = await analyzeFixture("plain-project")
+		const result = await analyzeSource(
+			"contract T { function f(address impl) internal { assembly {\nlet ok := delegatecall(gas(), impl, 0, calldatasize(), 0, 0) } } }\ncontract K { function kill() external { selfdestruct(payable(msg.sender)); } }",
+		)
 		const delegatecall = result.findings.find((finding) => finding.ruleId === "delegatecall-usage")
-		expect(delegatecall?.severity).toBe("high")
+		expect(delegatecall?.severity).toBe("medium")
 
 		const log = sarifOf(result)
 		const [run] = log.runs
 		const item = run.results.find((entry) => entry.ruleId.startsWith("delegatecall-usage"))
-		expect(item).toMatchObject({ ruleId: "delegatecall-usage/high", level: "error" })
+		expect(item).toMatchObject({ ruleId: "delegatecall-usage/medium", level: "warning" })
 		expect(run.tool.driver.rules[item?.ruleIndex ?? -1]).toMatchObject({
-			id: "delegatecall-usage/high",
-			shortDescription: { text: "delegatecall usage (high)" },
-			defaultConfiguration: { level: "error" },
-			properties: { "security-severity": "8.0" },
+			id: "delegatecall-usage/medium",
+			shortDescription: { text: "delegatecall usage (medium)" },
+			defaultConfiguration: { level: "warning" },
+			properties: { "security-severity": "5.5" },
 		})
 		expect(run.tool.driver.rules[item?.ruleIndex ?? -1].fullDescription.text).toContain(
-			"rated high; the rule's default is critical",
+			"rated medium; the rule's default is high",
 		)
 
 		// The default tier keeps the plain id.

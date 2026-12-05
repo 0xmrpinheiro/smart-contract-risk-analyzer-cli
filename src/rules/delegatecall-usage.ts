@@ -17,7 +17,7 @@ export const delegatecallUsageRule: RuleDefinition = {
 	id: "delegatecall-usage",
 	title: "delegatecall usage",
 	summary: "Flags delegatecall usage because it executes foreign code in the current context.",
-	severity: "critical",
+	severity: "high",
 	confidence: "high",
 	category: "execution-context",
 	remediation:
