@@ -1,0 +1,27 @@
+name: Idea
+description: Suggest a change or a new feature for scra.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Two things to check first:
+        - The README's **Roadmap** section links to planned work. If your idea is already there, add a comment to that issue instead.
+        - If a rule reports code that is fine, or misses a problem, use **False positive** or **Missed problem** instead.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to do?
+      description: Describe your use, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?
+      description: A workaround, another tool, or nothing yet.
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How could it work?
+      description: Optional. A command, an option, a new rule or an example of the output you would expect.
