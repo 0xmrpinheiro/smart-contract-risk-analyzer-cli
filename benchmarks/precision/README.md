@@ -120,3 +120,10 @@ held-out finding: a caller check in a loop body no longer covers the body when `
 is a copy, not a storage pointer. `freeze.json` lists it under `afterFreeze`. `analyze` and
 `check` on all five corpora give the same findings as at the freeze, so the held-out numbers
 did not change.
+
+Later, with the owner's approval, three default severities were lowered because the held-out set
+had no actionable finding for them: `missing-access-control` high to medium (its less-sure findings
+medium to low), `external-call-before-state-update` high to medium, and `delegatecall-usage`
+critical to high. The findings themselves did not change, only their severity. The `severity`
+fields in `labels/` were updated to match, and `freeze.json` lists the change under `afterFreeze`,
+with the old and new defaults under `severities`. The report shows them in its default severity table.

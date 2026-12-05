@@ -12,7 +12,7 @@
 			"function": "grantRole",
 			"ordinal": 1,
 			"line": 239,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function AccessManager.grantRole changes members, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
@@ -24,7 +24,7 @@
 			"function": "revokeRole",
 			"ordinal": 1,
 			"line": 244,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function AccessManager.revokeRole changes members for any address, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
@@ -36,7 +36,7 @@
 			"function": "setRoleAdmin",
 			"ordinal": 1,
 			"line": 257,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function AccessManager.setRoleAdmin changes admin, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
@@ -48,7 +48,7 @@
 			"function": "setRoleGuardian",
 			"ordinal": 1,
 			"line": 262,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function AccessManager.setRoleGuardian changes guardian, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
@@ -60,7 +60,7 @@
 			"function": "setTargetFunctionRole",
 			"ordinal": 1,
 			"line": 380,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function AccessManager.setTargetFunctionRole changes allowedRoles, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
@@ -72,7 +72,7 @@
 			"function": "setTargetClosed",
 			"ordinal": 1,
 			"line": 424,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function AccessManager.setTargetClosed changes closed for any address, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
@@ -84,7 +84,7 @@
 			"function": "execute",
 			"ordinal": 1,
 			"line": 528,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function AccessManager.execute makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "The only write after the call restores the saved _executionId marker; the caller check and schedule use happen before the call."
@@ -132,7 +132,7 @@
 			"function": "execute",
 			"ordinal": 1,
 			"line": 395,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function Governor.execute (inherited by GovernorPreventLateQuorum) makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "wrong",
 			"reason": "Targets, values and calldata are hashed into proposalId and _validateStateBitmap requires that proposal to have passed (and be queued if needed); the check was not recognised."
@@ -144,7 +144,7 @@
 			"function": "execute",
 			"ordinal": 1,
 			"line": 421,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function Governor.execute (inherited by GovernorPreventLateQuorum) makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "The proposal is marked executed before the calls; the write after them only clears the governance call queue."
@@ -156,7 +156,7 @@
 			"function": "execute",
 			"ordinal": 1,
 			"line": 356,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function TimelockController.execute makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready."
@@ -168,7 +168,7 @@
 			"function": "execute",
 			"ordinal": 1,
 			"line": 366,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function TimelockController.execute makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "_afterCall marks the operation done after the call and first re-checks it is ready, so a re-entered second run reverts."
@@ -180,7 +180,7 @@
 			"function": "executeBatch",
 			"ordinal": 1,
 			"line": 383,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function TimelockController.executeBatch makes a low-level call to an address that is not fixed, and no access check was found.",
 			"label": "wrong",
 			"reason": "Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready."
@@ -192,7 +192,7 @@
 			"function": "executeBatch",
 			"ordinal": 1,
 			"line": 401,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function TimelockController.executeBatch makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "_afterCall marks the operation done after the calls and first re-checks it is ready, so a re-entered second run reverts."
@@ -216,7 +216,7 @@
 			"function": "upgradeToAndCall",
 			"ordinal": 1,
 			"line": 88,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function UUPSUpgradeable.upgradeToAndCall (inherited by UUPSUpgradeableMock) changes value, and no access check was found.",
 			"label": "intentional",
 			"reason": "Reported only through UUPSUpgradeableMock (excluded mocks folder), whose empty _authorizeUpgrade is a test mock; the library leaves the check to the inheriting contract."
@@ -228,7 +228,7 @@
 			"function": "transferFrom",
 			"ordinal": 1,
 			"line": 142,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function ERC20.transferFrom (inherited by ERC20TemporaryApproval) changes _balances for any address, and no access check was found.",
 			"label": "wrong",
 			"reason": "_spendAllowance still requires an allowance; ERC20TemporaryApproval only adds a transient allowance that the owner set, which the tool does not read."
@@ -240,7 +240,7 @@
 			"function": "flashLoan",
 			"ordinal": 1,
 			"line": 105,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function ERC20FlashMint.flashLoan changes _balances for any address, and no access check was found.",
 			"label": "wrong",
 			"reason": "The receiver must return the ERC-3156 magic value and approve repayment; _spendAllowance on the receiver then burns the loan plus fee."

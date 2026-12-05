@@ -12,7 +12,7 @@
 			"function": "createPool",
 			"ordinal": 1,
 			"line": 35,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function UniswapV3Factory.createPool changes parameters, and no access check was found.",
 			"label": "intentional",
 			"reason": "Anyone may create a pool for an enabled fee tier; that is the design. The function only records the new pool."
@@ -24,7 +24,7 @@
 			"function": "initialize",
 			"ordinal": 1,
 			"line": 271,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function UniswapV3Pool.initialize changes slot0, and no access check was found.",
 			"label": "intentional",
 			"reason": "Anyone may set the first price once (require(slot0.sqrtPriceX96 == 0)); permissionless pool start is the design."
@@ -36,7 +36,7 @@
 			"function": "mint",
 			"ordinal": 1,
 			"line": 457,
-			"severity": "medium",
+			"severity": "low",
 			"message": "Function UniswapV3Pool.mint changes ticks, and no access check was found.",
 			"label": "intentional",
 			"reason": "Anyone may add liquidity; the caller pays through the mint callback and the balance check after it."
@@ -48,7 +48,7 @@
 			"function": "collect",
 			"ordinal": 1,
 			"line": 490,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function UniswapV3Pool.collect moves funds between addresses the caller chooses, and no access check was found.",
 			"label": "wrong",
 			"reason": "Only collects tokens owed to the caller's own position: positions.get(msg.sender, tickLower, tickUpper)."
@@ -60,7 +60,7 @@
 			"function": "burn",
 			"ordinal": 1,
 			"line": 517,
-			"severity": "medium",
+			"severity": "low",
 			"message": "Function UniswapV3Pool.burn changes ticks, and no access check was found.",
 			"label": "wrong",
 			"reason": "Only removes liquidity from the caller's own position (owner: msg.sender)."
@@ -72,7 +72,7 @@
 			"function": "swap",
 			"ordinal": 1,
 			"line": 596,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function UniswapV3Pool.swap changes sqrtPriceX96, and no access check was found.",
 			"label": "intentional",
 			"reason": "Anyone may trade and so move the price; the caller pays in the swap callback, checked by balance."
@@ -84,7 +84,7 @@
 			"function": "flash",
 			"ordinal": 1,
 			"line": 791,
-			"severity": "high",
+			"severity": "medium",
 			"message": "Function UniswapV3Pool.flash moves funds between addresses the caller chooses, and no access check was found.",
 			"label": "wrong",
 			"reason": "The tokens must come back with a fee in the same call: require(balance0Before.add(fee0) <= balance0After)."

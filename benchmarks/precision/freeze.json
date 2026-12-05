@@ -9,6 +9,29 @@
 			"commit": "ee07f9aef10cd444baddfaf8ec8be6b6f76f66a5",
 			"change": "Two rule fixes from a code review, with small made-up contracts as tests, not from held-out findings. A caller check in a loop body no longer covers the body when break, continue or return can leave the body before the check (this had hidden true missing-access-control findings). Before Solidity 0.5, var x = s[k] now points into storage only for a struct, array or mapping, not for a contract-type value (this had given a new false positive).",
 			"heldOut": "Running analyze and check on all five corpora at this commit gives the same findings as at the freeze (same keys, lines, severities and messages), so every held-out number is unchanged."
+		},
+		{
+			"date": "2026-12-05",
+			"commit": "772e8216da525b3218759f328184e3600fb631a0",
+			"change": "Default severities lowered with the owner's approval, because the held-out set had 0 actionable findings for these rules (0 of 18 for missing-access-control, 0 of 4 for external-call-before-state-update, 0 of 4 for delegatecall-usage). missing-access-control: high to medium, and its less-sure (low-confidence) findings from medium to low. external-call-before-state-update: high to medium. delegatecall-usage: critical to high; its per-finding ratings did not change. No rule finds anything new or different.",
+			"heldOut": "Running analyze and check on all five corpora at this commit gives the same findings as before (same keys, lines and messages); only the severity of the missing-access-control and external-call-before-state-update findings changed. The severity fields in the labels were updated to match; no label or reason changed, so every held-out count is unchanged.",
+			"severities": [
+				{
+					"rule": "missing-access-control",
+					"from": "high",
+					"to": "medium"
+				},
+				{
+					"rule": "external-call-before-state-update",
+					"from": "high",
+					"to": "medium"
+				},
+				{
+					"rule": "delegatecall-usage",
+					"from": "critical",
+					"to": "high"
+				}
+			]
 		}
 	]
 }

@@ -313,8 +313,18 @@ function solhintSection(solhint, heldOut) {
 	return { text, lacking }
 }
 
-function gateSection(heldOutRules, severities, lacking) {
+/** Rules whose default severity was lowered after the freeze, from `freeze.json`. */
+function loweredSeverities(freeze) {
+	return new Map(
+		(freeze?.afterFreeze ?? []).flatMap((item) =>
+			(item.severities ?? []).map((change) => [change.rule, { ...change, date: item.date }]),
+		),
+	)
+}
+
+function gateSection(heldOutRules, severities, lacking, freeze) {
 	const lines = []
+	const lowered = loweredSeverities(freeze)
 	const qualifying = heldOutRules.filter(
 		(entry) =>
 			lacking.includes(entry.rule) &&
@@ -339,25 +349,29 @@ function gateSection(heldOutRules, severities, lacking) {
 		"",
 		`Result on this data: ${qualifying.length > 0 ? `met by ${qualifying.map((entry) => code(entry.rule)).join(", ")}` : "not met"}. This page reports the data; the decision is the owner's.`,
 		"",
-		"Default-high and default-critical rules on the held-out set (a rule with fewer than half of its findings actionable is a candidate for a lower default severity):",
+		"Default-high and default-critical rules on the held-out set, and rules whose default was lowered after it (a rule with fewer than half of its findings actionable is a candidate for a lower default severity):",
 		"",
 		"| Rule | Default severity | Held-out findings | Actionable share | Proposal |",
 		"| --- | --- | --- | --- | --- |",
 	)
 	for (const [rule, severity] of Object.entries(severities)) {
-		if (!["high", "critical"].includes(severity)) {
+		const change = lowered.get(rule)
+		const isHigh = ["high", "critical"].includes(severity)
+		if (!isHigh && !change) {
 			continue
 		}
 		const entry = heldOutRules.find((item) => item.rule === rule)
 		const share = entry && entry.labelled > 0 ? entry.actionable / entry.labelled : undefined
-		const proposal =
-			share === undefined
+		const open = `lower the default to ${severity === "critical" ? "high or medium" : "medium"}`
+		const proposal = change
+			? `lowered from ${change.from} to ${change.to} on ${change.date} (applied)${isHigh && share !== undefined && share < 0.5 ? `; ${open} (not applied)` : ""}`
+			: share === undefined
 				? "no held-out findings: no data"
 				: share >= 0.5
 					? "keep"
-					: `lower the default to ${severity === "critical" ? "high or medium" : "medium"} (not applied)`
+					: `${open} (not applied)`
 		lines.push(
-			`| ${code(rule)} | ${severity} | ${entry?.findings ?? 0} | ${share === undefined ? "n/a" : pct(entry.actionable, entry.labelled)} | ${proposal} |`,
+			`| ${code(rule)} | ${change ? `${severity} (was ${change.from})` : severity} | ${entry?.findings ?? 0} | ${share === undefined ? "n/a" : pct(entry.actionable, entry.labelled)} | ${proposal} |`,
 		)
 	}
 	return lines.join("\n")
@@ -410,6 +424,13 @@ function secondLabellingSection(second) {
 	].join("\n")
 }
 
+function heldOutUse(freeze) {
+	const count = loweredSeverities(freeze).size
+	return count === 0
+		? "The held-out set was not used to change any rule."
+		: `The held-out set was not used to change what any rule finds. After it was labelled, the default severity of ${count} rules was lowered because of it (see [Changes after the freeze](#changes-after-the-freeze)).`
+}
+
 export function buildReport({
 	corpora,
 	data,
@@ -456,7 +477,7 @@ reviewed. A label only says whether a \`scra\` finding would help a reviewer of 
 
 ## Headline: held-out set
 
-The held-out set was not used to change any rule.
+${heldOutUse(freeze)}
 
 ${headlineTable("Held-out set", heldOut)}
 
@@ -529,7 +550,7 @@ ${hint.text}
 
 ## Publish criterion and default severities
 
-${gateSection(heldOutRules, severities, hint.lacking)}
+${gateSection(heldOutRules, severities, hint.lacking, freeze)}
 
 ## Labels per rule and corpus
 
