@@ -39,6 +39,27 @@ been released yet: there is no git tag and no npm package. `package.json` says `
 
 ### Changed
 
+- **Three rules have a lower default severity.** `missing-access-control` is now `medium`
+  (was `high`), and its less-sure findings, with `low` confidence, are now `low` (were
+  `medium`), so they stay one step below. `external-call-before-state-update` is now
+  `medium` (was `high`). `delegatecall-usage` is now `high` (was `critical`); its
+  findings keep their own ratings, so a delegatecall to an address the caller picks, which
+  anyone can reach, is still `critical`. Why: on the held-out set of the precision
+  benchmark, none of their findings was actionable (0 of 18, 0 of 4 and 0 of 4). The rules
+  find the same code as before; only the severity changed. Effects:
+  - The default `--fail-on critical` gives the same exit code as before.
+  - `--fail-on high` (or `"failOn": "high"`) no longer fails on `missing-access-control`
+    or `external-call-before-state-update` findings. Use `--fail-on medium` for that.
+  - `--min-severity high` now hides those findings, and `--min-severity medium` hides the
+    less-sure `missing-access-control` findings.
+  - SARIF: the rules `missing-access-control` and `external-call-before-state-update` keep
+    their ids, with a lower level and `security-severity`. Some findings get a new rule id:
+    less-sure `missing-access-control` findings are now `missing-access-control/low` (was
+    `missing-access-control/medium`), a `delegatecall-usage` finding rated `high` is now
+    `delegatecall-usage` (was `delegatecall-usage/high`), and one rated `critical` is now
+    `delegatecall-usage/critical` (was `delegatecall-usage`). GitHub tracks alerts by rule
+    id, so after the next upload, alerts under an old id close and open again under the new
+    one.
 - `missing-access-control` no longer reports two kinds of checked functions that it reported
   before. A check of the caller inside a loop body now covers what that body does, as in
   `for (..) { _burn(id, msg.sender); token.transfer(to, id); }`, unless `break`, `continue`
