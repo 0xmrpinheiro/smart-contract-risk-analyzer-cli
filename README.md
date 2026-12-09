@@ -74,7 +74,7 @@ npm install --global smart-contract-risk-analyzer
 scra --version
 ```
 
-The last command prints `0.1.1`. The npm package named `scra` is a different project:
+The last command prints `0.2.0`. The npm package named `scra` is a different project:
 install `smart-contract-risk-analyzer`, which gives you the `scra` command. To run it once
 without installing it, type `npx smart-contract-risk-analyzer` instead of `scra`, as in
 `npx smart-contract-risk-analyzer analyze .`.
@@ -137,7 +137,7 @@ Output (CI checks that it stays the same):
 
 <!-- first-run-output -->
 ```text
-Smart Contract Risk Analyzer v0.1.1
+Smart Contract Risk Analyzer v0.2.0
 Target: Bank.sol
 Project type: plain (root: .)
 Analyzed files: 1 (1 entry files)
@@ -358,7 +358,7 @@ jobs:
           node-version: '24'
       # Install your Solidity dependencies before this step, so that imports resolve.
       - name: Analyze
-        run: npx --yes smart-contract-risk-analyzer@0.1.1 analyze . --sarif scra.sarif
+        run: npx --yes smart-contract-risk-analyzer@0.2.0 analyze . --sarif scra.sarif
       - name: Upload to code scanning
         if: (success() || failure()) && hashFiles('scra.sarif') != ''
         uses: github/codeql-action/upload-sarif@v4

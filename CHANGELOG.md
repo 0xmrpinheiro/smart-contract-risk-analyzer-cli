@@ -6,6 +6,12 @@ is a git tag with a GitHub release. From 0.1.1, each version is also on npm as
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-10
+
+Fewer missed problems and fewer wrong findings. Most of the known gap cases now pass, and
+`missing-access-control` recognises more access checks and compares what the caller pays
+with what the caller gets.
+
 ### Fixed
 
 - Most of the known gap cases in `test/cases` now pass (#13). `unchecked-low-level-call`
