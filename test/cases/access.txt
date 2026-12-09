@@ -18,7 +18,7 @@ contract MultiSig { address[] public owners; mapping(address=>bool) public isOwn
  function changeRequirement(uint r) public { required=r; }
  function execTransaction(address to,uint value,bytes calldata data) external payable returns(bool ok){ (ok,)=to.call{value:value}(data); require(ok); } }
 
-=== b003 Gnosis safe signatures loop |  | gap
+=== b003 Gnosis safe signatures loop | ~ac:execTransaction@low
 pragma solidity ^0.8.0;
 contract Safe { mapping(address=>bool) public isOwner; uint256 public threshold; uint256 public nonce;
  function checkSignatures(bytes32 h,bytes calldata sigs) internal view { address last; for(uint256 i=0;i<10&&i<sigs.length/65;i++){ (uint8 v,bytes32 r,bytes32 s)=split(sigs,i); address signer=ecrecover(h,v,r,s); require(isOwner[signer]&&signer>last,"GS026"); last=signer; } }

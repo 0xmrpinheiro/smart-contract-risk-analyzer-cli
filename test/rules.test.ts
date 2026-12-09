@@ -379,6 +379,11 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["5:medium"],
 	],
 	[
+		"a swap that keeps the balances of the contract above its stored reserves",
+		"interface IERC20 { function transfer(address, uint256) external returns (bool); function balanceOf(address) external view returns (uint256); }\ncontract T { IERC20 a; IERC20 b; uint256 ra; uint256 rb;\nfunction swap(uint256 oa, address to) external { require(a.transfer(to, oa)); uint256 x = a.balanceOf(address(this)); uint256 y = b.balanceOf(address(this)); require(x * y >= ra * rb); ra = x; rb = y; }\nfunction swap2(uint256 oa, uint256 extra, address to) external { require(a.transfer(to, oa)); uint256 x = a.balanceOf(address(this)); uint256 y = b.balanceOf(address(this)); require((x + extra) * y >= ra * rb); ra = x; rb = y; } }",
+		["4:medium"],
+	],
+	[
 		"a check in a loop that an earlier check makes run",
 		"contract T { mapping(address => bool) isSigner; uint256 threshold; uint256 fee;\nfunction f(uint256 x, uint8[] calldata v, bytes32[] calldata r, bytes32[] calldata s) external { require(v.length >= threshold); bytes32 h = keccak256(abi.encode(x)); for (uint256 i; i < v.length; i++) { require(isSigner[ecrecover(h, v[i], r[i], s[i])]); } fee = x; }\nfunction g(uint256 x, uint8[] calldata v, bytes32[] calldata r, bytes32[] calldata s) external { if (v.length < threshold) { revert(); } bytes32 h = keccak256(abi.encode(x)); for (uint256 i = 0; i < v.length; i++) { require(isSigner[ecrecover(h, v[i], r[i], s[i])]); } fee = x; }\nfunction k(uint256 x, uint8[] calldata v, bytes32[] calldata r, bytes32[] calldata s) external { require(v.length >= 0); bytes32 h = keccak256(abi.encode(x)); for (uint256 i; i < v.length; i++) { require(isSigner[ecrecover(h, v[i], r[i], s[i])]); } fee = x; } }",
 		["4:low"],

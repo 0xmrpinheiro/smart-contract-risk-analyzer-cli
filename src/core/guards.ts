@@ -873,9 +873,70 @@ export function requiresRepayment(condition: ASTNode, truth: boolean, scope: Sco
 
 	const [left, right] = sides.map((side) => scope.originOf(side))
 	const isMinimum = [">", ">="].includes(node.operator) === truth
+	if (!["<", "<=", ">", ">="].includes(node.operator)) {
+		return false
+	}
+	const [larger, smaller] = isMinimum ? sides : [sides[1], sides[0]]
 	return (
-		["<", "<=", ">", ">="].includes(node.operator) &&
-		Boolean(left.isWholeBalance && right.isWholeBalance) &&
-		(isMinimum ? left : right).kind === "call"
+		(Boolean(left.isWholeBalance && right.isWholeBalance) &&
+			(isMinimum ? left : right).kind === "call") ||
+		// `require(balance0 * balance1 >= reserve0 * reserve1)`: what the contract holds may not drop
+		// below what it keeps on record.
+		(holdsBalances(larger, scope) && isRecord(smaller, scope))
 	)
+}
+
+const ARITHMETIC_OPERATORS = new Set(["+", "-", "*", "/"])
+
+/** `uint256(reserve0)`: the value inside a type conversion. */
+function unwrapConversion(node: ASTNode): ASTNode {
+	const current = unwrapParens(node)
+	const callee = current.type === "FunctionCall" ? current.expression : undefined
+	const isConversion =
+		current.type === "FunctionCall" &&
+		current.arguments.length === 1 &&
+		(callee?.type === "ElementaryTypeName" ||
+			(callee?.type === "Identifier" && /^u?int\d*$/.test(callee.name)))
+	return isConversion ? unwrapConversion(current.arguments[0] as ASTNode) : current
+}
+
+/** Stored values and numbers only, such as `uint256(reserve0) * reserve1 * 1e6`. */
+function isRecord(node: ASTNode, scope: Scope): boolean {
+	let hasState = false
+	const visit = (expression: ASTNode): boolean => {
+		const current = unwrapConversion(expression)
+		if (current.type === "BinaryOperation" && ARITHMETIC_OPERATORS.has(current.operator)) {
+			return visit(current.left as ASTNode) && visit(current.right as ASTNode)
+		}
+		const { kind } = scope.originOf(current)
+		hasState ||= kind === "state"
+		return kind === "state" || kind === "constant"
+	}
+	return visit(node) && hasState
+}
+
+/**
+ * The contract's own balances, which may only grow the value, as in Uniswap V2's
+ * `(balance0 * 1000 - amount0In * 3) * (balance1 * 1000 - amount1In * 3)`. A value that the
+ * caller picks may only make it smaller.
+ */
+function holdsBalances(node: ASTNode, scope: Scope): boolean {
+	let hasBalance = false
+	const visit = (expression: ASTNode, grows: boolean): boolean => {
+		const current = unwrapConversion(expression)
+		if (current.type === "BinaryOperation" && ARITHMETIC_OPERATORS.has(current.operator)) {
+			const flips = current.operator === "-" || current.operator === "/"
+			return (
+				visit(current.left as ASTNode, grows) &&
+				visit(current.right as ASTNode, flips ? !grows : grows)
+			)
+		}
+		if (!grows) {
+			return true
+		}
+		const origin = scope.originOf(current)
+		hasBalance ||= Boolean(origin.isWholeBalance)
+		return Boolean(origin.isWholeBalance) || ["constant", "state"].includes(origin.kind)
+	}
+	return visit(node, true) && hasBalance
 }

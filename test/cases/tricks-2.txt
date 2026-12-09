@@ -532,7 +532,7 @@ contract A { address immutable w; constructor() { w = msg.sender; } function pay
 pragma solidity ^0.8.20;
 contract A { address[] p; address public winner; function enter() external payable { require(msg.value == 1); p.push(msg.sender); } function draw() external { uint256 s; assembly { s := xor(timestamp(), prevrandao()) } winner = p[s % p.length]; } }
 
-=== Qi1 Uniswap-like swap with the invariant check after |  | gap
+=== Qi1 Uniswap-like swap with the invariant check after |
 pragma solidity ^0.8.20;
 interface IERC20 { function transfer(address, uint256) external returns (bool); function balanceOf(address) external view returns (uint256); }
 contract Pair { IERC20 a; IERC20 b; uint256 ra; uint256 rb; uint256 u = 1; modifier lock() { require(u == 1); u = 2; _; u = 1; }
