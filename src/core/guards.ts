@@ -1,5 +1,12 @@
 import { type ASTNode, type FunctionCall, unwrapParens, walkAst } from "./ast"
-import { MAX_HELPER_DEPTH, type Origin, Scope, type Slot, isAccount } from "./scope"
+import {
+	MAX_CHECK_DEPTH,
+	MAX_HELPER_DEPTH,
+	type Origin,
+	Scope,
+	type Slot,
+	isAccount,
+} from "./scope"
 import { getCallName, pathOf, unwrapCallee } from "./syntax"
 
 /** What is known about the caller once a check has passed. */
@@ -368,7 +375,7 @@ function readCall(
 		return combined
 	}
 
-	const returned = scope.returnedBy(node)
+	const returned = scope.returnedBy(node, undefined, false, MAX_CHECK_DEPTH)
 	const value = returned && resultOf(returned.expression, index)
 	const inner = returned
 		? value
