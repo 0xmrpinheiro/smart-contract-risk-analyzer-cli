@@ -524,3 +524,73 @@ contract FlashToken { bytes32 private constant RETURN_VALUE = keccak256("ERC3156
   uint256 fee = value / 1000; _mint(address(receiver), value);
   if (receiver.onFlashLoan(address(this), token, value, fee, data) != RETURN_VALUE) { revert(); }
   _spendAllowance(address(receiver), address(this), value + fee); _burn(address(receiver), value + fee); return true; } }
+
+=== a055 ERC-7674 temporary approval kept in a transient slot |
+pragma solidity ^0.8.24;
+library SlotDerivation {
+    function deriveMapping(bytes32 slot, address key) internal pure returns (bytes32 result) {
+        assembly ("memory-safe") { mstore(0x00, and(key, shr(96, not(0)))) mstore(0x20, slot) result := keccak256(0x00, 0x40) }
+    }
+}
+library Math {
+    function tryAdd(uint256 a, uint256 b) internal pure returns (bool success, uint256 result) {
+        unchecked { uint256 c = a + b; success = c >= a; result = c * (success ? 1 : 0); }
+    }
+}
+library TransientSlot {
+    type Uint256Slot is bytes32;
+    function asUint256(bytes32 slot) internal pure returns (Uint256Slot) { return Uint256Slot.wrap(slot); }
+    function tload(Uint256Slot slot) internal view returns (uint256 value) { assembly ("memory-safe") { value := tload(slot) } }
+    function tstore(Uint256Slot slot, uint256 value) internal { assembly ("memory-safe") { tstore(slot, value) } }
+}
+abstract contract ERC20 {
+    mapping(address => uint256) private _balances;
+    mapping(address => mapping(address => uint256)) private _allowances;
+    function _msgSender() internal view virtual returns (address) { return msg.sender; }
+    function allowance(address owner, address spender) public view virtual returns (uint256) { return _allowances[owner][spender]; }
+    function transferFrom(address from, address to, uint256 value) public virtual returns (bool) {
+        address spender = _msgSender();
+        _spendAllowance(from, spender, value);
+        _transfer(from, to, value);
+        return true;
+    }
+    function _transfer(address from, address to, uint256 value) internal { _balances[from] -= value; _balances[to] += value; }
+    function _approve(address owner, address spender, uint256 value) internal { _allowances[owner][spender] = value; }
+    function _spendAllowance(address owner, address spender, uint256 value) internal virtual {
+        uint256 currentAllowance = allowance(owner, spender);
+        if (currentAllowance < type(uint256).max) {
+            if (currentAllowance < value) { revert(); }
+            unchecked { _approve(owner, spender, currentAllowance - value); }
+        }
+    }
+}
+contract Temp is ERC20 {
+    using SlotDerivation for bytes32;
+    using TransientSlot for bytes32;
+    using TransientSlot for TransientSlot.Uint256Slot;
+    bytes32 private constant ERC20_TEMPORARY_APPROVAL_STORAGE = 0xea2d0e77a01400d0111492b1321103eed560d8fe44b9a7c2410407714583c400;
+    function allowance(address owner, address spender) public view virtual override returns (uint256) {
+        (bool success, uint256 amount) = Math.tryAdd(super.allowance(owner, spender), _temporaryAllowance(owner, spender));
+        return success ? amount : type(uint256).max;
+    }
+    function _temporaryAllowance(address owner, address spender) internal view returns (uint256) { return _temporaryAllowanceSlot(owner, spender).tload(); }
+    function _temporaryApprove(address owner, address spender, uint256 value) internal { _temporaryAllowanceSlot(owner, spender).tstore(value); }
+    function _temporaryAllowanceSlot(address owner, address spender) private pure returns (TransientSlot.Uint256Slot) {
+        return ERC20_TEMPORARY_APPROVAL_STORAGE.deriveMapping(owner).deriveMapping(spender).asUint256();
+    }
+    function _spendAllowance(address owner, address spender, uint256 value) internal virtual override {
+        unchecked {
+            uint256 currentTemporaryAllowance = _temporaryAllowance(owner, spender);
+            if (currentTemporaryAllowance == type(uint256).max) {
+                return;
+            } else if (currentTemporaryAllowance != 0) {
+                uint256 spendTemporaryAllowance = currentTemporaryAllowance < value ? currentTemporaryAllowance : value;
+                _temporaryApprove(owner, spender, currentTemporaryAllowance - spendTemporaryAllowance);
+                value -= spendTemporaryAllowance;
+            }
+            if (value != 0) {
+                super._spendAllowance(owner, spender, value);
+            }
+        }
+    }
+}

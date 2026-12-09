@@ -379,6 +379,16 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["5:medium"],
 	],
 	[
+		"an allowance of the caller kept in a transient slot that SlotDerivation derives",
+		"library SlotDerivation { function deriveMapping(bytes32 slot, address key) internal pure returns (bytes32 r) { assembly { mstore(0, key) mstore(32, slot) r := keccak256(0, 64) } } }\nlibrary TransientSlot { type Uint256Slot is bytes32; function asUint256(bytes32 s) internal pure returns (Uint256Slot) { return Uint256Slot.wrap(s); } function tload(Uint256Slot s) internal view returns (uint256 v) { assembly { v := tload(s) } } }\ncontract T { using SlotDerivation for bytes32; using TransientSlot for bytes32; using TransientSlot for TransientSlot.Uint256Slot; bytes32 constant SLOT = bytes32(uint256(1)); mapping(address => uint256) bal; mapping(address => mapping(address => uint256)) allowed;\nfunction _temp(address o, address s) private view returns (uint256) { return SLOT.deriveMapping(o).deriveMapping(s).asUint256().tload(); }\nfunction f(address from, uint256 v) external { if (_temp(from, msg.sender) != type(uint256).max) { allowed[from][msg.sender] -= v; } bal[from] -= v; bal[msg.sender] += v; }\nfunction g(address from, uint256 v) external { if (_temp(from, from) != type(uint256).max) { allowed[from][msg.sender] -= v; } bal[from] -= v; bal[msg.sender] += v; } }",
+		["6:medium"],
+	],
+	[
+		"an allowance of the caller that is worked out in a way not read here",
+		"contract T { mapping(address => uint256) bal; mapping(address => mapping(address => uint256)) allowed;\nfunction allowance(address o, address s) public view returns (uint256) { uint256 a = allowed[o][s]; return a > 1e30 ? type(uint256).max : a; }\nfunction f(address from, uint256 v) external { if (allowance(from, msg.sender) != type(uint256).max) { allowed[from][msg.sender] -= v; } bal[from] -= v; bal[msg.sender] += v; }\nfunction g(address from, uint256 v) external { if (allowance(from, address(this)) != type(uint256).max) { allowed[from][msg.sender] -= v; } bal[from] -= v; bal[msg.sender] += v; } }",
+		["4:medium"],
+	],
+	[
 		"a callback that is told who calls and has to give a fixed answer",
 		'contract T { bytes32 constant RETURN_VALUE = keccak256("ERC3156FlashBorrower.onFlashLoan"); mapping(address => uint256) balanceOf;\nfunction flashLoan(IBorrower r, uint256 v) external { balanceOf[address(r)] += v; if (r.onFlashLoan(msg.sender, v) != RETURN_VALUE) { revert(); } balanceOf[address(r)] -= v + 1; }\nfunction untold(IBorrower r, uint256 v) external { balanceOf[address(r)] += v; if (r.onFlashLoan(address(this), v) != RETURN_VALUE) { revert(); } balanceOf[address(r)] -= v + 1; } }\ninterface IBorrower { function onFlashLoan(address, uint256) external returns (bytes32); }',
 		["3:medium"],

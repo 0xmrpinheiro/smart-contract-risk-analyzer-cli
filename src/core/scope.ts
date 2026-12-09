@@ -82,6 +82,8 @@ export const MAX_HELPER_DEPTH = 6
 const ARITHMETIC = ["+", "-", "*", "/", "%", "**", "<<", ">>", "|", "&", "^"]
 /** Calls that return the address that signed a message. Anyone can sign with their own key. */
 const SIGNER_CALL_RE = /^_*(ecrecover|recover|tryRecover|recoverSigner)/
+/** Typed views of a slot in OpenZeppelin's TransientSlot, and reading one. */
+const SLOT_VIEW_RE = /^(as(Address|Boolean|Bytes32|Uint256|Int256)|tload)$/
 
 let nextId = 0
 /** Whether a `_msgSender` body takes the sender from the calldata, by body. */
@@ -325,6 +327,38 @@ export class Scope {
 		}
 
 		if (current.type === "FunctionCall") {
+			const name = getCallName(current) ?? ""
+			const callee = unwrapParens(current.expression as ASTNode)
+			const receiver = callee.type === "MemberAccess" ? (callee.expression as ASTNode) : undefined
+			// `SLOT.deriveMapping(owner)` of OpenZeppelin's SlotDerivation: an entry of a mapping.
+			if (name === "deriveMapping" && receiver) {
+				const isLibrary =
+					receiver.type === "Identifier" && this.originOf(receiver).kind === "unknown"
+				const [base, key] = (
+					isLibrary ? current.arguments : [receiver, ...current.arguments]
+				) as Array<ASTNode | undefined>
+				const slot =
+					base &&
+					(this.slotOf(base) ??
+						(base.type === "Identifier" ? { variable: base.name, keys: [] } : undefined))
+				return slot && key ? { ...slot, keys: [...slot.keys, this.originOf(key)] } : undefined
+			}
+			// `slot.asUint256().tload()` reads that same slot.
+			if (SLOT_VIEW_RE.test(name) && receiver) {
+				return this.slotOf(receiver)
+			}
+			// A helper that returns such a slot, such as `_temporaryAllowanceSlot(owner, spender)`.
+			const helper = this.returnedBy(current)
+			const inner = helper && unwrapParens(helper.expression)
+			const isDerived =
+				inner?.type === "FunctionCall" &&
+				/^(deriveMapping|as(Address|Boolean|Bytes32|Uint256|Int256))$/.test(
+					getCallName(inner) ?? "",
+				)
+			if (helper && isDerived) {
+				return helper.scope.slotOf(helper.expression)
+			}
+
 			const called = this.resolve(current)?.target.fn.node
 			const returned =
 				called?.type === "FunctionDefinition" ? called.returnParameters?.[0] : undefined

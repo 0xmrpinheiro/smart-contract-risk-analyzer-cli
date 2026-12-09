@@ -610,8 +610,15 @@ function callerLookup(expression: ASTNode, scope: Scope, depth = 0): string | un
 
 	// `allowance(owner, msg.sender)`
 	const returned = node.type === "FunctionCall" ? scope.returnedBy(node) : undefined
-	if (returned) {
-		return callerLookup(returned.expression, returned.scope, depth + 1)
+	if (node.type === "FunctionCall" && returned) {
+		const found = callerLookup(returned.expression, returned.scope, depth + 1)
+		// An ERC-20 allowance of the caller that is worked out in a way not read here, such as
+		// `Math.tryAdd(super.allowance(owner, spender), _temporaryAllowance(owner, spender))`.
+		const name = getCallName(node) ?? ""
+		const isAllowance =
+			/^_*allowance$/i.test(name) &&
+			node.arguments.some((argument) => isAccount(scope.originOf(argument as ASTNode)))
+		return found ?? (isAllowance ? name : undefined)
 	}
 
 	if (node.type === "MemberAccess") {
