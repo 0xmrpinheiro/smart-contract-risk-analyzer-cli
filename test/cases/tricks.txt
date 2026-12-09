@@ -211,7 +211,7 @@ contract C { IERC20 immutable t; mapping(address => uint256) public rewards; con
 pragma solidity ^0.8.0;
 contract V { mapping(address => mapping(address => uint256)) public can; mapping(address => uint256) public dai; function either(bool x, bool y) internal pure returns (bool z) { z = x || y; } function move(address s, address d, uint256 w) external { require(either(s == msg.sender, can[s][msg.sender] == 1)); dai[s] -= w; dai[d] += w; } }
 
-=== P48 empty array bypass | ac:drain | gap
+=== P48 empty array bypass | ac:drain@medium
 pragma solidity ^0.8.0;
 contract N { mapping(uint256 => address) public ownerOf; receive() external payable {} function drain(uint256[] calldata ids, address payable to) external { for (uint256 i; i < ids.length; i++) { require(ownerOf[ids[i]] == msg.sender, "own"); } to.transfer(address(this).balance); } }
 
@@ -472,7 +472,7 @@ pragma solidity ^0.8.0;
 library L { struct S { address owner; } function get() internal pure returns (S storage s) { assembly { s.slot := 0x99 } } function write(S storage s, address o) internal { s.owner = o; } }
 contract C { using L for L.S; function setOwner(address o) external { L.get().write(o); } }
 
-=== Q16 shadow msgSender | ac:setFee | gap
+=== Q16 shadow msgSender | ac:setFee@medium
 pragma solidity ^0.8.0;
 contract C { address owner = msg.sender; uint256 public fee; function _msgSender() internal pure returns (address s) { assembly { s := shr(96, calldataload(sub(calldatasize(), 20))) } } function setFee(uint256 f) external { require(_msgSender() == owner); fee = f; } }
 

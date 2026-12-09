@@ -1,4 +1,4 @@
-import { type ASTNode, type FunctionCall, unwrapParens } from "./ast"
+import { type ASTNode, type FunctionCall, unwrapParens, walkAst } from "./ast"
 import { type CallTarget, type ContractModel, resolveInternalCall } from "./contract-model"
 import { getCallName, isMsgSender, isTxOrigin, isZeroNumber, pathOf, unwrapCallee } from "./syntax"
 import type { ContractMetadata, FunctionMetadata } from "./types"
@@ -76,6 +76,8 @@ const ARITHMETIC = ["+", "-", "*", "/", "%", "**", "<<", ">>", "|", "&", "^"]
 const SIGNER_CALL_RE = /^_*(ecrecover|recover|tryRecover|recoverSigner)/
 
 let nextId = 0
+/** Whether a `_msgSender` body takes the sender from the calldata, by body. */
+const spoofedSenders = new WeakMap<object, boolean>()
 
 /** `var x = ..` and `var (a, b) = ..`, which Solidity allowed before 0.5. */
 function isLegacyVar(declaration: ASTNode & { type: "VariableDeclaration" }): boolean {
@@ -324,7 +326,7 @@ export class Scope {
 		const current = unwrapParens(node)
 
 		if (isMsgSender(current)) {
-			return CALLER
+			return this.readsSenderFromData(current) ? { kind: "param", isAddress: true } : CALLER
 		}
 
 		switch (current.type) {
@@ -535,6 +537,36 @@ export class Scope {
 		return isKnown
 			? { ...origin, madeOf: origin.madeOf ?? madeOf }
 			: { kind: "call", isForCaller, includesParam: origin?.includesParam, madeOf }
+	}
+
+	/**
+	 * A `_msgSender()` of this code that takes the sender from the end of the calldata without
+	 * asking who sent it, as a trusted forwarder check does. Anyone can put any address there.
+	 */
+	private readsSenderFromData(node: ASTNode): boolean {
+		const body = node.type === "FunctionCall" ? this.resolve(node)?.target.fn.node.body : undefined
+		if (!body) {
+			return false
+		}
+
+		let cached = spoofedSenders.get(body)
+		if (cached === undefined) {
+			let readsData = false
+			let readsCaller = false
+			walkAst(body, ({ node: inner }) => {
+				const name = inner.type === "AssemblyCall" ? inner.functionName : ""
+				readsCaller ||= isMsgSender(inner) || name === "caller"
+				readsData ||=
+					name.startsWith("calldata") ||
+					(inner.type === "MemberAccess" &&
+						inner.memberName === "data" &&
+						inner.expression.type === "Identifier" &&
+						inner.expression.name === "msg")
+			})
+			cached = readsData && !readsCaller
+			spoofedSenders.set(body, cached)
+		}
+		return cached
 	}
 
 	/** The code a call runs, with what its parameters receive. */

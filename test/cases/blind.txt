@@ -131,7 +131,7 @@ contract BadBridge { IERC20 immutable token; mapping(bytes32 => bool) public pro
 pragma solidity ^0.8.0;
 contract BadNft { mapping(uint256 => address) public ownerOf; mapping(address => uint256) public balanceOf; uint256 public n; function mint() external payable { require(msg.value == 0.1 ether); ownerOf[++n] = msg.sender; balanceOf[msg.sender]++; } function transferFrom(address from, address to, uint256 id) external { require(ownerOf[id] == from, "wrong from"); balanceOf[from]--; balanceOf[to]++; ownerOf[id] = to; } }
 
-=== B28 | ac:diamondCut | gap
+=== B28 | ac:diamondCut@medium
 pragma solidity ^0.8.1;
 library LibD { struct DS { mapping(bytes4 => address) facet; address owner; } function ds() internal pure returns (DS storage d) { bytes32 p = keccak256("d.s"); assembly { d.slot := p } } function setFacet(bytes4 s, address f) internal { ds().facet[s] = f; } function enforceOwner() internal view { require(msg.sender == ds().owner); } }
 contract Cut { function diamondCut(bytes4[] calldata s, address f) external { require(f.code.length > 0); for (uint i; i < s.length; ++i) LibD.setFacet(s[i], f); } function setOwner(address o) external { LibD.enforceOwner(); LibD.ds().owner = o; } }

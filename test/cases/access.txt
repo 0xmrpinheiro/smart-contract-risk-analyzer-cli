@@ -290,7 +290,7 @@ contract Factory { address public immutable impl; mapping(address=>address[]) pu
 pragma solidity ^0.8.0;
 contract Factory { address public impl; mapping(uint8=>address) public impls; function setImplementation(uint8 k,address i) external { require(i!=address(0)); impls[k]=i; } }
 
-=== b039 proxy with admin slot |  | gap
+=== b039 proxy with admin slot | dc:_fallback@high
 pragma solidity ^0.8.0;
 library StorageSlot { struct AddressSlot { address value; } function getAddressSlot(bytes32 s) internal pure returns(AddressSlot storage r){ assembly { r.slot:=s } } }
 contract P { bytes32 constant A=0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103; bytes32 constant I=0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;

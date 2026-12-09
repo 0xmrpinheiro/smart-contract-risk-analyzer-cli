@@ -369,6 +369,16 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["4:medium"],
 	],
 	[
+		"a _msgSender that takes the sender from the calldata without asking who sent it",
+		"contract T { address owner = msg.sender; uint256 fee;\nfunction _msgSender() internal pure returns (address s) { assembly { s := shr(96, calldataload(sub(calldatasize(), 20))) } }\nfunction setFee(uint256 f) external { require(_msgSender() == owner); fee = f; } }\ncontract U { address owner = msg.sender; uint256 fee; address forwarder;\nfunction _msgSender() internal view returns (address s) { if (msg.sender == forwarder) { assembly { s := shr(96, calldataload(sub(calldatasize(), 20))) } } else { s = msg.sender; } }\nfunction setFee(uint256 f) external { require(_msgSender() == owner); fee = f; } }",
+		["3:medium"],
+	],
+	[
+		"the facets of a diamond",
+		"contract T { struct F { address facetAddress; uint96 position; } mapping(bytes4 => address) facets; mapping(bytes4 => F) selectorToFacet;\nfunction cut(bytes4 s, address f) external { facets[s] = f; }\nfunction cut2(bytes4 s, address f) external { selectorToFacet[s].facetAddress = f; } }",
+		["2:medium", "3:medium"],
+	],
+	[
 		"the funds of a record the caller picks, and a reward from a record that stays",
 		"contract T { struct O { address maker; uint256 amt; } mapping(uint256 => O) orders; mapping(uint256 => uint256) reward; receive() external payable {}\nfunction cancel(uint256 id) external { uint256 a = orders[id].amt; delete orders[id]; payable(msg.sender).transfer(a); }\nfunction poke(uint256 pool) external { payable(msg.sender).transfer(reward[pool]); } }",
 		["2:medium", "3:low"],
@@ -552,10 +562,18 @@ table("tx-origin-auth", [
 
 test("a signature check inside a loop leaves a low-confidence finding", async () => {
 	const { findings } = await analyzeSource(
-		"contract T { uint256 fee; mapping(address => bool) isSigner; function f(uint256 x, bytes32 h, bytes[] calldata s) external { for (uint256 i; i < s.length; i++) { require(isSigner[ECDSA.recover(h, s[i])]); } fee = x; } }",
+		"contract T { uint256 fee; uint256 threshold; mapping(address => bool) isSigner; function f(uint256 x, bytes32 h, bytes[] calldata s) external { require(s.length >= threshold); for (uint256 i; i < s.length; i++) { require(isSigner[ECDSA.recover(h, s[i])]); } fee = x; } }",
 	)
 
 	expect(findings).toMatchObject([{ ruleId: "missing-access-control", confidence: "low" }])
+})
+
+test("a signature check inside a loop that may run zero times is no check", async () => {
+	const { findings } = await analyzeSource(
+		"contract T { uint256 fee; mapping(address => bool) isSigner; function f(uint256 x, bytes32 h, bytes[] calldata s) external { for (uint256 i; i < s.length; i++) { require(isSigner[ECDSA.recover(h, s[i])]); } fee = x; } }",
+	)
+
+	expect(findings).toMatchObject([{ ruleId: "missing-access-control", confidence: "medium" }])
 })
 
 table("external-call-before-state-update", [

@@ -13,6 +13,7 @@ import {
 } from "./guards"
 import { type Binding, type Origin, Scope, isAccount } from "./scope"
 import {
+	ASSIGNMENT_OPERATORS,
 	getCallName,
 	getLowLevelCall,
 	getSentValue,
@@ -106,6 +107,8 @@ const LIST_WRITE_RE = /^(add|remove|set|push|grant|revoke)$/
 type Stop = "revert" | "return" | undefined
 
 const LOOPS = new Set(["ForStatement", "WhileStatement", "DoWhileStatement"])
+
+const COMPARISONS = new Set(["<", "<=", ">", ">=", "==", "!="])
 
 /**
  * Whether code can leave a loop body or try block before its end without reverting:
@@ -394,9 +397,17 @@ class EffectWalker {
 				if (node.initExpression) {
 					this.statement(node.initExpression as ASTNode)
 				}
-				this.maybe([node.conditionExpression, node.body, node.loopExpression])
+				this.maybe(
+					[node.conditionExpression, node.body, node.loopExpression],
+					this.canSkip(node, node.conditionExpression as ASTNode | null, node.body as ASTNode),
+				)
 				return
 			case "WhileStatement":
+				this.maybe(
+					[node.condition, node.body],
+					this.canSkip(node, node.condition as ASTNode, node.body as ASTNode),
+				)
+				return
 			case "DoWhileStatement":
 				this.maybe([node.condition, node.body])
 				return
@@ -438,8 +449,80 @@ class EffectWalker {
 		return walker
 	}
 
+	/**
+	 * `for (..; i < ids.length; ..) { require(ownerOf[ids[i]] == msg.sender); }` with a list the
+	 * caller passes: the caller can make the loop run zero times. When the body only checks,
+	 * skipping it changes nothing for the code after the loop. Not when the function compares the
+	 * length elsewhere, as in `require(sigs.length >= threshold)`, and not in a helper, whose
+	 * callers may compare it.
+	 */
+	private canSkip(loop: ASTNode, condition: ASTNode | null, body: ASTNode): boolean {
+		if (this.stack.length > 1 || !condition) {
+			return false
+		}
+
+		const bounds: ASTNode[] = []
+		const findBounds = (node: ASTNode): void => {
+			const current = unwrapParens(node)
+			if (current.type !== "BinaryOperation") {
+				return
+			}
+			if (current.operator === "&&") {
+				findBounds(current.left as ASTNode)
+				findBounds(current.right as ASTNode)
+				return
+			}
+			const side = [">", ">="].includes(current.operator)
+				? current.left
+				: ["<", "<=", "!="].includes(current.operator)
+					? current.right
+					: undefined
+			if (side && this.scope.originOf(side as ASTNode).kind === "param") {
+				bounds.push(side as ASTNode)
+			}
+		}
+		findBounds(condition)
+
+		const lengths = new Set<string>()
+		walkAst(bounds, ({ node }) => {
+			const path = pathOf(node)
+			const isLength = node.type === "MemberAccess" && node.memberName === "length"
+			if (path && (isLength || node.type === "Identifier")) {
+				lengths.add(path)
+			}
+		})
+		const inLoop = new Set<unknown>()
+		walkAst(loop, ({ node }) => {
+			inLoop.add(node)
+		})
+		let isCompared = false
+		walkAst(this.fn.node.body, ({ node }) => {
+			if (inLoop.has(node) || node.type !== "BinaryOperation" || !COMPARISONS.has(node.operator)) {
+				return
+			}
+			walkAst([node.left, node.right], ({ node: part }) => {
+				const path = pathOf(part)
+				isCompared ||= path !== undefined && lengths.has(path)
+			})
+		})
+
+		const statements = body.type === "Block" ? (body.statements as ASTNode[]) : [body]
+		const isCheck = (statement: ASTNode): boolean =>
+			statement.type === "VariableDeclarationStatement" ||
+			(statement.type === "ExpressionStatement" &&
+				statement.expression?.type === "FunctionCall" &&
+				["require", "assert"].includes(getCallName(statement.expression) ?? ""))
+		let changes = false
+		walkAst(body, ({ node }) => {
+			changes ||=
+				(node.type === "BinaryOperation" && ASSIGNMENT_OPERATORS.has(node.operator)) ||
+				(node.type === "UnaryOperation" && ["++", "--", "delete"].includes(node.operator))
+		})
+		return bounds.length > 0 && !isCompared && statements.every(isCheck) && !changes
+	}
+
 	/** Loop bodies and try blocks: they may run, and prove nothing for the code after them. */
-	private maybe(parts: unknown[]): void {
+	private maybe(parts: unknown[], canSkip = false): void {
 		const scope = this.scope.branch([])
 		const entry = new Map(scope.locals)
 		const { callerPays, knowsCaller, passesCaller } = this.effects
@@ -465,7 +548,7 @@ class EffectWalker {
 		if (!guarded) {
 			append(this.effects, effects)
 		}
-		this.effects.possiblyGuarded ||= guarded
+		this.effects.possiblyGuarded ||= guarded && !canSkip
 		this.scope.join(scope, entry)
 	}
 
