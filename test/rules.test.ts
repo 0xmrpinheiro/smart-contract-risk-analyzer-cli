@@ -379,6 +379,11 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["5:medium"],
 	],
 	[
+		"a check eight helpers deep",
+		"contract T { address owner; uint256 fee; function a1() internal view returns (bool) { return a2(); } function a2() internal view returns (bool) { return a3(); } function a3() internal view returns (bool) { return a4(); } function a4() internal view returns (bool) { return a5(); } function a5() internal view returns (bool) { return a6(); } function a6() internal view returns (bool) { return a7(); } function a7() internal view returns (bool) { return a8(); } function a8() internal view returns (bool) { return msg.sender == owner; }\nfunction f(uint256 x) external { require(a1()); fee = x; }\nfunction g(uint256 x) external { require(a2() || x > 0); fee = x; } }",
+		["3:medium"],
+	],
+	[
 		"a swap that keeps the balances of the contract above its stored reserves",
 		"interface IERC20 { function transfer(address, uint256) external returns (bool); function balanceOf(address) external view returns (uint256); }\ncontract T { IERC20 a; IERC20 b; uint256 ra; uint256 rb;\nfunction swap(uint256 oa, address to) external { require(a.transfer(to, oa)); uint256 x = a.balanceOf(address(this)); uint256 y = b.balanceOf(address(this)); require(x * y >= ra * rb); ra = x; rb = y; }\nfunction swap2(uint256 oa, uint256 extra, address to) external { require(a.transfer(to, oa)); uint256 x = a.balanceOf(address(this)); uint256 y = b.balanceOf(address(this)); require((x + extra) * y >= ra * rb); ra = x; rb = y; } }",
 		["4:medium"],

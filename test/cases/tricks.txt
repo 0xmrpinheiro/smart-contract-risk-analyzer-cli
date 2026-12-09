@@ -194,7 +194,7 @@ contract O { address owner = msg.sender; uint256 public v; modifier by(address a
 pragma solidity ^0.8.0;
 contract O { address owner = msg.sender; uint256 public v; function set(uint256 x) external { address who; who = tx.origin; require(who == owner); v = x; } }
 
-=== P44 helper bool chain8 |  | gap
+=== P44 helper bool chain8 |
 pragma solidity ^0.8.0;
 contract C { address owner = msg.sender; uint256 public fee; function a1() internal view returns (bool) { return a2(); } function a2() internal view returns (bool) { return a3(); } function a3() internal view returns (bool) { return a4(); } function a4() internal view returns (bool) { return a5(); } function a5() internal view returns (bool) { return a6(); } function a6() internal view returns (bool) { return a7(); } function a7() internal view returns (bool) { return a8(); } function a8() internal view returns (bool) { return msg.sender == owner; } function setFee(uint256 f) external { require(a1()); fee = f; } }
 

@@ -78,7 +78,7 @@ export interface Binding {
 
 const UNKNOWN: Origin = { kind: "unknown" }
 const CALLER: Origin = { kind: "caller", isAddress: true }
-export const MAX_HELPER_DEPTH = 6
+export const MAX_HELPER_DEPTH = 8
 const ARITHMETIC = ["+", "-", "*", "/", "%", "**", "<<", ">>", "|", "&", "^"]
 /** Calls that return the address that signed a message. Anyone can sign with their own key. */
 const SIGNER_CALL_RE = /^_*(ecrecover|recover|tryRecover|recoverSigner)/
