@@ -101,7 +101,7 @@ export function isAccount(origin: Origin): boolean {
 	return origin.kind === "caller" || Boolean(origin.isSigner)
 }
 
-function idsOf(origins: Origin[]): string[] {
+export function idsOf(origins: Origin[]): string[] {
 	return origins.flatMap((origin) => [...(origin.id ? [origin.id] : []), ...(origin.madeOf ?? [])])
 }
 
@@ -180,10 +180,14 @@ export class Scope {
 				continue
 			}
 
-			const origin =
+			const merged =
 				before.origin.kind === after.origin.kind
 					? before.origin
 					: ([before.origin, after.origin].find((item) => item.kind === "param") ?? UNKNOWN)
+			// A sum built in a loop or a branch, such as `total += values[i]`, keeps what it adds up.
+			const parts = [...new Set(idsOf([before.origin, after.origin]))]
+			const origin =
+				merged.kind === "unknown" && parts.length > 0 ? { ...merged, madeOf: parts } : merged
 			const wasFalse =
 				before.startsEmpty ||
 				(before.initial?.type === "BooleanLiteral" && before.initial.value === false)

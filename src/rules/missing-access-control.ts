@@ -49,6 +49,8 @@ export const missingAccessControlRule: RuleDefinition = {
 		flags: [
 			"A public or external function without an access check that lets anyone change a setting (owner, admin, fee, price, limit, pause switch, list of rights, the facets of a diamond) or take ownership.",
 			"Moving funds or balances of an account that the caller chooses, sending the contract's funds to whoever calls, and minting.",
+			"A payment that does not cover what the caller gets. An amount that the caller picks, the whole balance, or a setting such as `price = p`, has to be made of what the caller pays, as `amount` is after `balances[msg.sender] -= amount`, or each `values[i]` is when `total += values[i]` has to equal `msg.value`. Paying 1 wei for the whole balance, as in `require(msg.value >= 1 wei); to.transfer(address(this).balance);`, is reported.",
+			"A payout to a stored address, such as the owner, a treasury or an immutable, that anyone can start and send again: the amount is one that the caller picks, or one worked out from stored values that the function does not update, as `payable(owner).transfer(collected)` without `collected = 0`. This is a low finding with low confidence. A lock that the function sets and then resets does not count as an update.",
 			"A low-level call or `delegatecall` to an address the caller chooses, or a `selfdestruct` that anyone can reach.",
 			"An `_authorizeUpgrade` that checks nothing.",
 			"Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing or only `require(true)`, an inline assembly test of a call's result or of a stored switch, a signature that is not compared with a stored signer, a check inside a loop over a list the caller passes that may be empty (a loop from zero up to a length that an earlier check keeps at a stored minimum, as `require(v.length >= threshold)` does, runs and counts), or a `_msgSender()` that takes the sender from the calldata without asking who sent it.",
@@ -58,6 +60,9 @@ export const missingAccessControlRule: RuleDefinition = {
 			"Functions with an access check, such as `require(msg.sender == owner)`, `onlyOwner`, a role check, a valid signature or proof, an operation that the caller scheduled, kept under a hash of the caller and the call, or a queued operation that is ready, as in `require(isOperationReady(id))` where `id` is a hash of the call. Clearing the record of that operation is not reported. A check can also be one of several results of a helper, as in `(bool allowed, ) = canCall(msg.sender, ..)`, or be passed to a helper that only joins what it is given, as in `either(src == msg.sender, can[src][msg.sender] == 1)`.",
 			"Paying the caller what is stored for the caller, taking funds from the caller, and other bookkeeping that only touches the caller's own entry.",
 			"Taking funds from an account that agreed: a callback that is told who calls and has to give a fixed answer, as in `receiver.onFlashLoan(msg.sender, ..) == RETURN_VALUE` of an ERC-3156 flash loan. A callback that is not told who calls proves nothing.",
+			"A prize that a draw of block values decides, such as `if (block.timestamp % 15 == 0) payable(msg.sender).transfer(address(this).balance);`, after the caller paid to play. `weak-randomness` reports the draw. If the winner picks the amount, it is still reported.",
+			"Sending the whole balance only when it is less than an amount owed, as in `if (amount > balance) token.transfer(to, balance); else token.transfer(to, amount);`: that counts as sending the amount.",
+			"A payout to a stored address that the function records, as `released += amount` or `fees = 0` do. Sending all or a share of the balance to stored addresses, as `TokenTimelock.release` does after its release time, or a fixed number such as `payable(treasury).send(1)`: a sweep leaves nothing to send again.",
 			"Sending funds that a later check makes come back: the contract's balance has to grow by at least what it sent, or what it holds has to stay at or above what it keeps on record, as in a swap's `require(balance0 * balance1 >= reserve0 * reserve1)`. An amount that the caller picks may only make that check harder to pass.",
 			"Spending an allowance that the owner gave the caller, also one kept in a transient slot that OpenZeppelin's `SlotDerivation` derives, as ERC-7674 temporary approvals are, or one that an `allowance(owner, msg.sender)` of the contract works out in a way that is not read.",
 			"Internal and private functions, libraries, view and pure functions, constructors and the fallback.",
@@ -156,13 +161,14 @@ function findProblems(target: FunctionTarget, effects: Effects): Problem[] {
 		}
 	}
 
-	if (effects.callerPays) {
-		return problems
-	}
+	// What the caller pays covers only what comes from it, and a prize that a draw decides.
+	const isCovered = (isPaid: boolean | undefined, amount: Origin | undefined): boolean =>
+		(effects.callerPays || Boolean(isPaid)) && isPaidFor(amount, effects)
 
 	for (const transfer of effects.transfers) {
 		const { recipient, source, amount } = transfer
-		if (transfer.isPaid) {
+		const isPrize = transfer.isWon && amount?.kind !== "param"
+		if (isCovered(transfer.isPaid, isPrize ? undefined : amount)) {
 			continue
 		}
 
@@ -177,13 +183,25 @@ function findProblems(target: FunctionTarget, effects: Effects): Problem[] {
 			if (rating) {
 				add("sends funds to whoever calls it", rating)
 			}
+		} else if (
+			isStoredAddress(recipient) &&
+			source.kind === "self" &&
+			isPaidAgain(amount) &&
+			!isRecorded(effects)
+		) {
+			// The funds reach the right address, but anyone can send them again and again.
+			add("sends funds to a stored address without recording it", HINT)
 		}
 	}
 
 	for (const write of effects.writes) {
-		if (!write.isPaid && isOtherAccountWrite(write, effects)) {
+		if (!isCovered(write.isPaid, write.value) && isOtherAccountWrite(write, effects)) {
 			add(`changes ${nameOf(write)} for any address`)
 		}
+	}
+
+	if (effects.callerPays) {
+		return problems
 	}
 
 	const hidden = effects.unresolvedCalls.find(
@@ -248,6 +266,65 @@ function ratePayout(
 	return isFixed || effects.passesCaller ? HINT : {}
 }
 
+/**
+ * A payment covers what comes from it. An amount that the caller picks, or the whole balance,
+ * has to be made of what the caller pays, as `x` is after `bal[msg.sender] -= x`: paying 1 wei
+ * does not buy the whole balance. A check that makes the funds come back covers everything.
+ */
+function isPaidFor(amount: Origin | undefined, effects: Effects): boolean {
+	if (effects.isRepaid || !amount) {
+		return true
+	}
+	const isFree = amount.kind === "param" || Boolean(amount.isWholeBalance)
+	if (!isFree || amount.isCallerRecord || amount.isForCaller) {
+		return true
+	}
+	const idsOf = (origin: Origin): string[] =>
+		[origin.id, ...(origin.madeOf ?? [])].filter((id): id is string => id !== undefined)
+	const paid = new Set(effects.paidWith.flatMap(idsOf))
+	return idsOf(amount).some((id) => paid.has(id))
+}
+
+/** A fixed address kept in the contract, such as `owner`, `treasury` or an immutable. */
+function isStoredAddress(origin: Origin): boolean {
+	return (
+		origin.kind === "state" ||
+		(origin.kind === "constant" && Boolean(origin.id?.startsWith("stored ")) && !origin.isZero)
+	)
+}
+
+/**
+ * An amount that a second call pays again: one that the caller picks, or one worked out from
+ * stored values, such as `fees` or `allocation * elapsed / duration`. A fixed number is not
+ * reported, and neither is all or a share of the balance: a sweep leaves nothing to send again.
+ */
+function isPaidAgain(amount: Origin | undefined): boolean {
+	if (!amount || amount.isWholeBalance || amount.kind === "constant") {
+		return false
+	}
+	const ids = [amount.id, ...(amount.madeOf ?? [])]
+	return (
+		amount.kind === "param" ||
+		Boolean(amount.includesParam) ||
+		amount.kind === "state" ||
+		ids.some((id) => id?.startsWith("stored "))
+	)
+}
+
+/**
+ * The function keeps count of what it does, as `released += amount` or `fees = 0` do. A lock
+ * that the function sets and sets back, such as `unlocked = 0; _; unlocked = 1;`, keeps no count.
+ */
+function isRecorded(effects: Effects): boolean {
+	const isLock = (write: WriteEffect): boolean => {
+		const same = effects.writes.filter(
+			(other) => other.variable === write.variable && other.keys.length === 0,
+		)
+		return same.length >= 2 && same.every((other) => other.value?.kind === "constant")
+	}
+	return effects.writes.some((write) => !isLock(write))
+}
+
 /** A payout to an account whose own record changes, such as `release(account)`. */
 function isRecordedFor(recipient: Origin, effects: Effects): boolean {
 	return (
@@ -275,8 +352,10 @@ function rateWrite(write: WriteEffect, effects: Effects): Omit<Problem, "reason"
 	const isChosen = value?.kind === "param"
 	const isSet = operator === "="
 
-	// Someone who pays may become the highest bidder, but not the owner.
-	if ((effects.callerPays || write.isPaid) && !(isAuthority && keys.length === 0)) {
+	// Someone who pays may become the highest bidder, but not the owner. A setting that the payer
+	// picks has to come from what it pays, which `require(msg.value >= 1 wei); price = p;` does not.
+	const isBought = keys.length > 0 || !isSet || !isChosen || isPaidFor(value, effects)
+	if ((effects.callerPays || write.isPaid) && isBought && !(isAuthority && keys.length === 0)) {
 		return undefined
 	}
 
