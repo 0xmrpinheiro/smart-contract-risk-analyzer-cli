@@ -507,3 +507,20 @@ pragma solidity ^0.8.20;
 contract NFT { mapping(uint256=>address) owners; mapping(uint256=>address) approvals; mapping(address=>mapping(address=>bool)) ops;
  function approve(address to, uint256 id) public { _approve(to, id, msg.sender); }
  function _approve(address to, uint256 id, address auth) internal { address owner = owners[id]; if (owner != auth && !ops[owner][auth] && auth != address(0)) revert(); approvals[id] = to; } }
+
+=== a054 flash mint repaid by a borrower that is told who calls | ac:untold@medium
+pragma solidity ^0.8.20;
+interface IERC3156FlashBorrower { function onFlashLoan(address initiator, address token, uint256 amount, uint256 fee, bytes calldata data) external returns (bytes32); }
+contract FlashToken { bytes32 private constant RETURN_VALUE = keccak256("ERC3156FlashBorrower.onFlashLoan");
+ mapping(address => uint256) private _balances; mapping(address => mapping(address => uint256)) private _allowances; uint256 private _totalSupply;
+ function _mint(address to, uint256 value) internal { _totalSupply += value; _balances[to] += value; }
+ function _burn(address from, uint256 value) internal { _balances[from] -= value; _totalSupply -= value; }
+ function _spendAllowance(address owner, address spender, uint256 value) internal { uint256 current = _allowances[owner][spender]; if (current < type(uint256).max) { require(current >= value); _allowances[owner][spender] = current - value; } }
+ function flashLoan(IERC3156FlashBorrower receiver, address token, uint256 value, bytes calldata data) public returns (bool) {
+  uint256 fee = value / 1000; _mint(address(receiver), value);
+  if (receiver.onFlashLoan(msg.sender, token, value, fee, data) != RETURN_VALUE) { revert(); }
+  _spendAllowance(address(receiver), address(this), value + fee); _burn(address(receiver), value + fee); return true; }
+ function untold(IERC3156FlashBorrower receiver, address token, uint256 value, bytes calldata data) public returns (bool) {
+  uint256 fee = value / 1000; _mint(address(receiver), value);
+  if (receiver.onFlashLoan(address(this), token, value, fee, data) != RETURN_VALUE) { revert(); }
+  _spendAllowance(address(receiver), address(this), value + fee); _burn(address(receiver), value + fee); return true; } }

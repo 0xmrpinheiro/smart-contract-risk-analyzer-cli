@@ -57,6 +57,7 @@ export const missingAccessControlRule: RuleDefinition = {
 		ignores: [
 			"Functions with an access check, such as `require(msg.sender == owner)`, `onlyOwner`, a role check, a valid signature or proof, an operation that the caller scheduled, kept under a hash of the caller and the call, or a queued operation that is ready, as in `require(isOperationReady(id))` where `id` is a hash of the call. Clearing the record of that operation is not reported. A check can also be one of several results of a helper, as in `(bool allowed, ) = canCall(msg.sender, ..)`.",
 			"Paying the caller what is stored for the caller, taking funds from the caller, and other bookkeeping that only touches the caller's own entry.",
+			"Taking funds from an account that agreed: a callback that is told who calls and has to give a fixed answer, as in `receiver.onFlashLoan(msg.sender, ..) == RETURN_VALUE` of an ERC-3156 flash loan. A callback that is not told who calls proves nothing.",
 			"Internal and private functions, libraries, view and pure functions, constructors and the fallback.",
 			"When the code of a modifier or base contract is missing, names such as `onlyOwner` count as checks. A list that anyone can join still counts as a check.",
 		],

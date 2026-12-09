@@ -232,6 +232,17 @@ function readEquality(
 	const sides = [unwrapParens(left), unwrapParens(right)]
 	const stored: string[] = []
 
+	// `receiver.onFlashLoan(msg.sender, ..) == RETURN_VALUE`: told who calls, the receiver agreed.
+	for (const [side, other] of [sides, [sides[1], sides[0]]]) {
+		const asked =
+			equal && side.type === "FunctionCall" && isMagicValue(other, scope)
+				? askedAccount(side, scope)
+				: undefined
+		if (asked) {
+			return { ...NO_PROOF, callerNames: [asked] }
+		}
+	}
+
 	// Only what went into the hash is approved.
 	const hashes = equal ? sides.filter((_, index) => isStoredHash(sides[1 - index], scope)) : []
 	const hash = hashes.map((side) => scope.originOf(side)).find(({ madeOf }) => madeOf)
@@ -514,6 +525,41 @@ function isNamedConstant(node: ASTNode, scope: Scope): boolean {
 		return current.expression.type === "Identifier" && /^[A-Z]/.test(current.expression.name)
 	}
 	return current.type === "Identifier" && scope.originOf(current).kind === "constant"
+}
+
+/** An answer that a callback must give, such as `RETURN_VALUE` or `IERC721Receiver.onERC721Received.selector`. */
+function isMagicValue(node: ASTNode, scope: Scope): boolean {
+	const current = unwrapParens(node)
+	if (current.type === "MemberAccess") {
+		return current.memberName === "selector"
+	}
+	const origin = scope.originOf(current)
+	return current.type === "Identifier" && origin.kind === "constant" && !origin.isZero
+}
+
+/** `receiver` in `receiver.onFlashLoan(msg.sender, ..)`: an account that a call asks, telling it who calls. */
+function askedAccount(call: FunctionCall, scope: Scope): string | undefined {
+	const callee = unwrapCallee(call.expression as ASTNode)
+	if (callee.type !== "MemberAccess") {
+		return undefined
+	}
+
+	let receiver = unwrapParens(callee.expression as ASTNode)
+	// `IERC3156FlashBorrower(receiver)`
+	if (
+		receiver.type === "FunctionCall" &&
+		receiver.arguments.length === 1 &&
+		receiver.expression.type === "Identifier" &&
+		/^[A-Z]/.test(receiver.expression.name)
+	) {
+		receiver = unwrapParens(receiver.arguments[0] as ASTNode)
+	}
+
+	const tellsCaller = call.arguments.some(
+		(argument) => scope.originOf(argument as ASTNode).kind === "caller",
+	)
+	const path = pathOf(receiver)
+	return tellsCaller && path && scope.originOf(receiver).kind === "param" ? path : undefined
 }
 
 /** The value of `return (a, b)` that a call's result at `index` gets; the whole value without one. */

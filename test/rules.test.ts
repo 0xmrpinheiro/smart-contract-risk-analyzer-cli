@@ -379,6 +379,11 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["5:medium"],
 	],
 	[
+		"a callback that is told who calls and has to give a fixed answer",
+		'contract T { bytes32 constant RETURN_VALUE = keccak256("ERC3156FlashBorrower.onFlashLoan"); mapping(address => uint256) balanceOf;\nfunction flashLoan(IBorrower r, uint256 v) external { balanceOf[address(r)] += v; if (r.onFlashLoan(msg.sender, v) != RETURN_VALUE) { revert(); } balanceOf[address(r)] -= v + 1; }\nfunction untold(IBorrower r, uint256 v) external { balanceOf[address(r)] += v; if (r.onFlashLoan(address(this), v) != RETURN_VALUE) { revert(); } balanceOf[address(r)] -= v + 1; } }\ninterface IBorrower { function onFlashLoan(address, uint256) external returns (bytes32); }',
+		["3:medium"],
+	],
+	[
 		"an operation that is ready, read through a helper that returns its state",
 		"contract T { enum State { Unset, Ready } mapping(bytes32 => uint256) private _timestamps;\nfunction _state(bytes32 id) internal view returns (State) { uint256 t = _timestamps[id]; if (t == 0) { return State.Unset; } return State.Ready; }\nfunction execute(address target, bytes calldata data) external { bytes32 id = keccak256(abi.encode(target, data)); require(_state(id) == State.Ready); _timestamps[id] = 1; (bool ok, ) = target.call(data); require(ok); }\nfunction execute2(address target, bytes calldata data) external { bytes32 id = keccak256(abi.encode(data)); require(_state(id) == State.Ready); (bool ok, ) = target.call(data); require(ok); } }",
 		["4:medium"],
