@@ -12,15 +12,20 @@ import {
 } from "./helpers"
 
 const SENSITIVE_STATE_RE =
-	/^_*(owner|admin|guardian|govern(or|ance)|operator|minter|authority|implementation|treasury|paused|pauser|contractOwner|manager|controller|creator|deployer|oracle)$/i
+	/^_*(owner|admin|guardian|govern(or|ance)|operator|minter|authority|implementation|facet(address)?(es|s)?|treasury|paused|pauser|contractOwner|manager|controller|creator|deployer|oracle)$/i
 /** Stored lists of people with special rights or limits. */
 const AUTHORITY_STATE_RE =
-	/(admin|owner|minter|operator|role|authori[sz]ed|whitelist|allowlist|keeper|guardian|governor|manager|signer|validator|trusted|exclu|exempt|frozen|freez|blacklist|blocklist|blocked|approvals?$)/i
+	/(admin|owner|minter|operator|role|authori[sz]ed|whitelist|allowlist|keeper|guardian|governor|manager|signer|validator|trusted|exclu|exempt|frozen|freez|blacklist|blocklist|blocked|approvals?$|approved)/i
+/** Lists that anyone may join for themselves, but where adding someone else grants a right. */
+const MEMBER_STATE_RE = /(member|(^|\s)_*has(\s|$))/i
 const SWITCH_STATE_RE = /(enabled|active|paused|live|finished|frozen|open)$/i
 const CREDIT_STATE_RE = /(bal|share|credit|point|reward)/i
-const LIMIT_STATE_RE = /(cap|limit|max|min|fee|price|rate)$/i
+const LIMIT_STATE_RE = /(cap|limit|max|min|fee|price|rate)s?$/i
 const SENSITIVE_NAME_RE =
 	/^_*(safe)?(mint|burn|withdraw|sweep|rescue|pause|unpause|upgrade|set|update|destroy|transferOwnership|grantRole|revokeRole)/i
+/** Standard token bases from OpenZeppelin and Solmate, whose code may not be in the files given. */
+const TOKEN_BASE_RE = /^ERC(20|721|1155|4626|6909)(Upgradeable)?$/
+const TOKEN_CALL_RE = /^_(safe)?(mint|burn)$/
 
 interface Problem {
 	reason: string
@@ -42,12 +47,12 @@ export const missingAccessControlRule: RuleDefinition = {
 		"Protect sensitive state-changing and fund-moving functions with explicit role or ownership checks.",
 	docs: {
 		flags: [
-			"A public or external function without an access check that lets anyone change a setting (owner, admin, fee, price, limit, pause switch, list of rights) or take ownership.",
+			"A public or external function without an access check that lets anyone change a setting (owner, admin, fee, price, limit, pause switch, list of rights, the facets of a diamond) or take ownership.",
 			"Moving funds or balances of an account that the caller chooses, sending the contract's funds to whoever calls, and minting.",
 			"A low-level call or `delegatecall` to an address the caller chooses, or a `selfdestruct` that anyone can reach.",
 			"An `_authorizeUpgrade` that checks nothing.",
-			"Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing, or a signature that is not compared with a stored signer.",
-			"When it is less sure, for example when only some paths have a check, or a sensitive call such as `_mint` goes to a base contract whose code was not found, the finding is low with low confidence.",
+			"Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing or only `require(true)`, an inline assembly test of a call's result or of a stored switch, a signature that is not compared with a stored signer, a check inside a loop over a list the caller passes that may be empty, or a `_msgSender()` that takes the sender from the calldata without asking who sent it.",
+			"When it is less sure, for example when only some paths have a check, or a sensitive call such as `_setFee` goes to a base contract whose code was not found, the finding is low with low confidence. `_mint` and `_burn` of a missing standard token base, such as OpenZeppelin's or Solmate's `ERC20`, `ERC721` or `ERC1155`, are reported as usual.",
 		],
 		ignores: [
 			"Functions with an access check, such as `require(msg.sender == owner)`, `onlyOwner`, a role check, or a valid signature or proof.",
@@ -182,11 +187,13 @@ function findProblems(target: FunctionTarget, effects: Effects): Problem[] {
 		({ name, args }) =>
 			SENSITIVE_NAME_RE.test(name) && !args.some((origin) => origin.kind === "caller"),
 	)
-	if (hidden && target.model && target.model.unresolvedBases.length > 0) {
-		add(
-			`calls ${hidden.name}, whose code in ${target.model.unresolvedBases.join(", ")} was not found`,
-			HINT,
-		)
+	const bases = target.model?.unresolvedBases ?? []
+	// `_mint` and `_burn` of a standard token do what their names say, even when its code is missing.
+	const token = bases.find((base) => TOKEN_BASE_RE.test(base))
+	if (hidden && token && TOKEN_CALL_RE.test(hidden.name)) {
+		add(`calls ${hidden.name} of ${token}, which changes token balances`)
+	} else if (hidden && bases.length > 0) {
+		add(`calls ${hidden.name}, whose code in ${bases.join(", ")} was not found`, HINT)
 	}
 
 	return problems
@@ -201,6 +208,17 @@ function ratePayout(
 	amount: Origin | undefined,
 	effects: Effects,
 ): Omit<Problem, "reason"> | undefined {
+	// `if (msg.sender.call.value(am)()) { acc[msg.sender] -= am; }` pays the caller from their own record.
+	const isOwnFunds =
+		amount?.id !== undefined &&
+		effects.writes.some(
+			({ keys, operator, value }) =>
+				keys.some(isAccount) && operator === "-=" && value?.id === amount.id,
+		)
+	if (isOwnFunds) {
+		return undefined
+	}
+
 	if (amount && (amount.kind === "param" || amount.isWholeBalance)) {
 		// Other code may check the caller.
 		return effects.passesCaller ? HINT : {}
@@ -208,6 +226,18 @@ function ratePayout(
 
 	if (effects.knowsCaller || amount?.isForCaller || amount?.isCallerRecord) {
 		return undefined
+	}
+
+	// `a = orders[id].amt; delete orders[id];`: the funds of a record that the caller picks.
+	const record = amount?.chosenRecord
+	const isSettled = effects.writes.some(
+		(write) =>
+			write.variable === record &&
+			write.isDecrease &&
+			write.keys.some((key) => key.kind === "param"),
+	)
+	if (isSettled) {
+		return effects.passesCaller ? HINT : {}
 	}
 
 	// A fixed reward for whoever calls is common.
@@ -252,7 +282,9 @@ function rateWrite(write: WriteEffect, effects: Effects): Omit<Problem, "reason"
 			return {}
 		}
 		if (operator === "push" && isChosen) {
-			return isList ? {} : effects.knowsCaller || effects.passesCaller ? undefined : HINT
+			// `plans.push(Plan(msg.sender, price))` adds the caller's own entry.
+			const isOwnEntry = effects.knowsCaller || effects.passesCaller || value?.isForCaller
+			return isList ? {} : isOwnEntry ? undefined : HINT
 		}
 		if (["+=", "-="].includes(operator) && isChosen && LIMIT_STATE_RE.test(name)) {
 			return {}
@@ -314,7 +346,8 @@ function isOtherAccountWrite(write: WriteEffect, effects: Effects): boolean {
 		return false
 	}
 
-	const isList = AUTHORITY_STATE_RE.test(`${variable} ${write.member ?? ""}`)
+	const name = `${variable} ${write.member ?? ""}`
+	const isList = AUTHORITY_STATE_RE.test(name) || MEMBER_STATE_RE.test(name)
 	const isTrue = value?.kind === "constant" && !value.isZero
 	const isAdded =
 		value?.kind === "param" ||

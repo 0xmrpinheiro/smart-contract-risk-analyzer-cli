@@ -246,6 +246,18 @@
 			"reason": "The receiver must return the ERC-3156 magic value and approve repayment; _spendAllowance on the receiver then burns the loan plus fee."
 		},
 		{
+			"rule": "unchecked-low-level-call",
+			"path": "contracts/utils/Blockhash.sol",
+			"contract": "Blockhash",
+			"function": "_historyStorageCall",
+			"ordinal": 1,
+			"line": 48,
+			"severity": "high",
+			"message": "Function Blockhash._historyStorageCall ignores the result of a low-level call.",
+			"label": "intentional",
+			"reason": "The staticcall result is popped on purpose: the output word at 0x20 is zeroed first, so a failed call returns a zero hash."
+		},
+		{
 			"rule": "delegatecall-usage",
 			"path": "contracts/utils/LowLevelCall.sol",
 			"contract": "LowLevelCall",

@@ -134,7 +134,7 @@ contract AH { struct Au { address seller; address nft; uint256 id; uint256 bid; 
  function cancel(uint256 a) external { Au storage u=auctions[a]; require(u.seller==msg.sender&&u.bidder==address(0)); address n=u.nft; uint256 i=u.id; delete auctions[a]; IERC721(n).safeTransferFrom(address(this),msg.sender,i); }
  function claim() external { uint256 c=credits[msg.sender]; credits[msg.sender]=0; payable(msg.sender).transfer(c); } }
 
-=== b018 marketplace cancel/setPrice bug | ac:updatePrice@medium ~ac:cancel@low
+=== b018 marketplace cancel/setPrice bug | ac:cancel@medium ac:updatePrice@medium
 pragma solidity ^0.8.0;
 interface IERC721 { function transferFrom(address,address,uint256) external; }
 contract M { struct L { address seller; uint256 price; address nft; uint256 id;} mapping(uint256=>L) public listings; uint256 n;
@@ -290,7 +290,7 @@ contract Factory { address public immutable impl; mapping(address=>address[]) pu
 pragma solidity ^0.8.0;
 contract Factory { address public impl; mapping(uint8=>address) public impls; function setImplementation(uint8 k,address i) external { require(i!=address(0)); impls[k]=i; } }
 
-=== b039 proxy with admin slot |  | gap
+=== b039 proxy with admin slot | dc:_fallback@high
 pragma solidity ^0.8.0;
 library StorageSlot { struct AddressSlot { address value; } function getAddressSlot(bytes32 s) internal pure returns(AddressSlot storage r){ assembly { r.slot:=s } } }
 contract P { bytes32 constant A=0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103; bytes32 constant I=0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
@@ -432,7 +432,7 @@ interface IERC721 { function transferFrom(address,address,uint256) external; }
 contract St { IERC721 nft; mapping(uint256=>address) public stakerOf; mapping(address=>uint256) points; mapping(uint256=>uint256) since;
  function unstake(uint256 id) external { require(stakerOf[id]!=address(0)); delete stakerOf[id]; points[msg.sender]+=block.timestamp-since[id]; nft.transferFrom(address(this),msg.sender,id); } }
 
-=== b056 withdraw for id without owner check | ~ac:withdrawPosition@low
+=== b056 withdraw for id without owner check | ac:withdrawPosition@medium
 pragma solidity ^0.8.0;
 contract St { struct Pos { address owner; uint256 amt; } mapping(uint256=>Pos) public pos; uint256 n;
  function open() external payable { pos[n++]=Pos(msg.sender,msg.value); }
@@ -513,7 +513,7 @@ pragma solidity ^0.8.0;
 contract A { address public owner; address admin; mapping(uint256=>uint256) cfg;
  function setMany(uint256[] calldata ids, address newOwner) external { for (uint256 i; i < ids.length; i++) { owner = newOwner; for (uint256 j; j < 3; j++) { if (ids[i] == j) { break; } cfg[j] = 1; } require(msg.sender == admin); } } }
 
-=== b068 loop: a break after the caller check | | gap
+=== b068 loop: a break after the caller check |
 pragma solidity ^0.8.0;
 contract A { address public owner; address admin;
  function setMany(uint256[] calldata ids, address newOwner) external { for (uint256 i; i < ids.length; i++) { require(msg.sender == admin); owner = newOwner; if (ids[i] == 0) { break; } } } }

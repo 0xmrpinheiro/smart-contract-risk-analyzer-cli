@@ -150,7 +150,7 @@ library Address { function functionCall(address t,bytes memory d) internal retur
 pragma solidity ^0.8.0;
 interface IERC777 { function send(address,uint256,bytes calldata) external; } interface IBox { function send(uint256 x) external; } contract C { IBox box; IBox[] boxes; mapping(uint=>IBox) m; struct S { IBox b; } S s; function f(IERC777 t) external { t.send(msg.sender,1,""); box.send(1); } function g() external { boxes[0].send(1); } function h() external { m[1].send(2); } function i() external { s.b.send(2); } function j() external { getBox().send(1); } function getBox() internal view returns(IBox){ return box; } }
 
-=== un06 assembly call unchecked | unc:f ac:f | gap
+=== un06 assembly call unchecked | ac:f@medium unc:f@high
 pragma solidity ^0.8.0;
 contract U { function f(address t) external { assembly { pop(call(gas(),t,0,0,0,0,0)) } } }
 
@@ -362,7 +362,7 @@ contract R { uint nonce; address[] players; uint FACTOR=578960446186580977117854
 pragma solidity ^0.8.0;
 contract R { mapping(bytes32=>address) orders; uint n; function create() external returns(bytes32 orderId){ orderId=keccak256(abi.encodePacked(msg.sender,block.timestamp,n++)); orders[orderId]=msg.sender; } function deploy(bytes memory code) external returns(address a){ bytes32 salt=keccak256(abi.encodePacked(msg.sender,block.number)); assembly { a:=create2(0,add(code,32),mload(code),salt) } } }
 
-=== rn05 EIP712 checkpoint / RANDAO history |  | gap
+=== rn05 EIP712 checkpoint / RANDAO history |
 pragma solidity ^0.8.0;
 contract R { mapping(uint=>bytes32) roots; uint public epoch; function store() external { roots[block.number%256]=blockhash(block.number-1); } function upd() external { epoch=(block.timestamp-1600000000)%7 days; } function slot() external view returns(uint){ return block.timestamp%12; } }
 
@@ -370,7 +370,7 @@ contract R { mapping(uint=>bytes32) roots; uint public epoch; function store() e
 pragma solidity ^0.4.20;
 contract R { address[] p; function play() payable { if(now%2==0){ msg.sender.transfer(this.balance); } } function pick() { uint w=uint(sha3(block.blockhash(block.number-1)))%p.length; p[w].transfer(1); } }
 
-=== rn07 traits by helper | rnd:_gen | gap
+=== rn07 traits by helper | rnd:_gen@medium
 pragma solidity ^0.8.0;
 contract R { function _gen(uint id) internal view returns(uint){ return uint(keccak256(abi.encodePacked(_seed(id)))); } function _seed(uint id) internal view returns(bytes memory){ return abi.encode(block.timestamp,block.coinbase,id); } }
 
@@ -378,7 +378,7 @@ contract R { function _gen(uint id) internal view returns(uint){ return uint(kec
 pragma solidity ^0.8.0;
 contract R { uint256 private seed; address o; function setSeed() internal { seed=uint256(keccak256(abi.encodePacked(block.timestamp,block.coinbase))); } function cooldownWinner(uint endTime) external view returns(bool){ return block.timestamp>=endTime; } }
 
-=== rn09 bitshift/xor | rnd:lucky ~ac:lucky | gap
+=== rn09 bitshift/xor | rnd:lucky@medium ~ac:lucky@low
 pragma solidity ^0.8.0;
 contract R { function lucky() external payable { uint r=uint(uint160(msg.sender))^block.timestamp; if(r&7==0){ payable(msg.sender).transfer(1 ether);} } }
 
@@ -391,7 +391,7 @@ pragma solidity ^0.8.0;
 contract R { uint public lotteryId; uint public raffleCloseBlock; mapping(uint=>uint) winnerAnnouncedAt; uint seedRoundDeadline; function open() external { lotteryId++; raffleCloseBlock=block.number+100; seedRoundDeadline=block.timestamp+7 days; winnerAnnouncedAt[lotteryId]=block.timestamp; } }
 
 
-=== re-var1 0.4 var points into storage like a storage local | ac:Collect@medium re:Collect@medium
+=== re-var1 0.4 var points into storage like a storage local | re:Collect@medium
 pragma solidity ^0.4.25;
 contract B { struct Holder { uint balance; } mapping (address => Holder) public Acc;
  function Collect(uint _am) public { var acc = Acc[msg.sender]; require(acc.balance >= _am); if (msg.sender.call.value(_am)()) { acc.balance -= _am; } } }

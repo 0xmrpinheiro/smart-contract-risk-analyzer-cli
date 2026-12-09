@@ -98,7 +98,7 @@ pragma solidity ^0.8.20;
 contract A { address immutable t; constructor(address x) { t = x; }
 receive() external payable { address x = t; assembly { if iszero(call(gas(), x, callvalue(), 0, 0, 0, 0)) { revert(0, 0) } } } }
 
-=== Pd2 assembly pays msg.value to param |  | gap
+=== Pd2 assembly pays msg.value to param |
 pragma solidity ^0.8.20;
 contract A { function fwd(address to) external payable { assembly { if iszero(call(gas(), to, callvalue(), 0, 0, 0, 0)) { revert(0, 0) } } } }
 
@@ -158,7 +158,7 @@ pragma solidity ^0.8.20;
 contract A { address[] users; uint256 c; uint256 cursor; function add() external { users.push(msg.sender); }
 function run() external { uint256 done; while (cursor < users.length && done < 20) { c += 1; cursor++; done++; } } }
 
-=== Pf1 tx.origin only shown in an event |  | gap
+=== Pf1 tx.origin only shown in an event |
 pragma solidity ^0.8.20;
 contract A { event E(bool b); address relayer; constructor(address r) { relayer = r; } function f() external { bool viaRelayer = tx.origin == relayer; emit E(viaRelayer); } }
 
@@ -195,7 +195,7 @@ pragma solidity ^0.8.20;
 interface IReg { function owner() external view returns (address); }
 contract A { receive() external payable {} function take(IReg reg, address payable to) external { require(reg.owner() == msg.sender); to.transfer(address(this).balance); } }
 
-=== Pg5 the same through a helper | ac:take | gap
+=== Pg5 the same through a helper | ac:take@medium
 pragma solidity ^0.8.20;
 interface IReg { function owner() external view returns (address); }
 contract A { receive() external payable {} function _o(IReg reg) internal view returns (address) { return reg.owner(); } function take(IReg reg, address payable to) external { require(_o(reg) == msg.sender); to.transfer(address(this).balance); } }
@@ -248,7 +248,7 @@ interface IERC20 { function transfer(address, uint256) external returns (bool); 
 contract A { IERC20 t; mapping(address => uint256) b;
 function dep(uint256 a, address r) external { require(t.transferFrom(msg.sender, address(this), a)); b[r] += a; if (a < 10) return; b[r] += 1; } }
 
-=== Pj1 ok is read in the next loop round |  | gap
+=== Pj1 ok is read in the next loop round | ac:f@medium
 pragma solidity ^0.8.20;
 contract A { function f(address payable[] calldata to) external payable { bool ok = true; for (uint i; i < to.length; i++) { require(ok); (ok, ) = to[i].call{value: 1}(""); } require(ok); } }
 
@@ -264,7 +264,7 @@ contract A { function f(address payable to) external payable returns (bool ok) {
 pragma solidity ^0.8.20;
 contract A { function f(address payable to) external payable { bool ok; (ok, ) = to.call{value: msg.value}(""); assembly { if iszero(ok) { revert(0, 0) } } } }
 
-=== Pj5 read in the loop condition and after-step |  | gap
+=== Pj5 read in the loop condition and after-step | ac:f@medium
 pragma solidity ^0.8.20;
 contract A { function f(address payable to) external payable { bool ok; uint n; do { (ok, ) = to.call{value: 1}(""); n++; } while (!ok && n < 3); } }
 
@@ -298,7 +298,7 @@ pragma solidity ^0.8.20;
 abstract contract Base { function _impl() internal view virtual returns (address); function _auth() internal virtual; function go(bytes calldata d) external { _auth(); (bool ok, ) = _impl().delegatecall(d); require(ok); } }
 contract Kid is Base { address public i; function set(address x) external { i = x; } function _impl() internal view override returns (address) { return i; } function _auth() internal override {} }
 
-=== Pl1 nonReentrant that locks nothing but counts | re:w | gap
+=== Pl1 nonReentrant that locks nothing but counts | re:w@medium
 pragma solidity ^0.8.20;
 contract A { uint256 n; mapping(address => uint256) b; modifier nonReentrant() { n++; _; } function put() external payable { b[msg.sender] += msg.value; }
 function w() external nonReentrant { uint256 v = b[msg.sender]; (bool ok, ) = msg.sender.call{value: v}(""); require(ok); b[msg.sender] = 0; } }
@@ -334,7 +334,7 @@ contract A { mapping(address => address) public operatorOf; function setOperator
 pragma solidity ^0.8.20;
 contract A { mapping(address => bool) done; receive() external payable {} function claim(address payable to) external { require(!done[to]); done[to] = true; to.transfer(address(this).balance); } }
 
-=== Po1 callcode in assembly | dc:f@critical
+=== Po1 callcode in assembly | dc:f@critical unc:f@high
 pragma solidity ^0.4.24;
 contract A { function f(address t) public { assembly { let r := callcode(gas, t, 0, 0, 0, 0, 0) } } }
 
@@ -342,11 +342,11 @@ contract A { function f(address t) public { assembly { let r := callcode(gas, t,
 pragma solidity ^0.8.20;
 contract A { mapping(bytes32 => mapping(address => bool)) private _roles; function grantRole(bytes32 r, address a) external { _roles[r][a] = true; } }
 
-=== Pq2 same, name _has | ac:grantRole | gap
+=== Pq2 same, name _has | ac:grantRole@medium
 pragma solidity ^0.8.20;
 contract A { mapping(bytes32 => mapping(address => bool)) private _has; function grantRole(bytes32 r, address a) external { _has[r][a] = true; } }
 
-=== Pq3 same, member of struct | ac:grantRole | gap
+=== Pq3 same, member of struct | ac:grantRole@medium
 pragma solidity ^0.8.20;
 contract A { struct R { mapping(address => bool) members; } mapping(bytes32 => R) private _r; function grantRole(bytes32 r, address a) external { _r[r].members[a] = true; } }
 
@@ -446,7 +446,7 @@ pragma solidity ^0.8.20;
 contract N { mapping(uint256 => address) public ownerOf; uint256 n; uint256 public fee; function mint() external { ownerOf[++n] = msg.sender; }
 function setFee(uint256 id, uint256 f) external { require(ownerOf[id] == msg.sender); fee = f; } }
 
-=== Qd1 external validator's answer is thrown away | ac:sweep | gap
+=== Qd1 external validator's answer is thrown away | ac:sweep@medium
 pragma solidity ^0.8.20;
 interface IV { function validateCaller(bool ok) external view returns (bool); } interface IERC20 { function transfer(address, uint256) external returns (bool); }
 contract A { IV v; address boss; function sweep(IERC20 t, address to, uint256 a) external { v.validateCaller(msg.sender == boss); require(t.transfer(to, a)); } }
@@ -498,7 +498,7 @@ contract AC { struct RoleData { mapping(address => bool) hasRole; bytes32 adminR
 pragma solidity ^0.8.20;
 contract T { mapping(address => mapping(address => uint256)) public allowance; function approveFor(address o, address s, uint256 v) external { allowance[o][s] = v; } }
 
-=== Qg3 approve any token of others | ac:approve | gap
+=== Qg3 approve any token of others | ac:approve@medium
 pragma solidity ^0.8.20;
 contract T { mapping(uint256 => address) public getApproved; mapping(uint256 => address) public ownerOf; function approve(address s, uint256 id) external { require(ownerOf[id] != address(0)); getApproved[id] = s; } }
 
@@ -516,19 +516,19 @@ contract B { IT t; function onMessage(address to, uint256 a) external { t.mint(t
 pragma solidity ^0.8.20;
 contract B { receive() external payable {} function onMessage(bytes calldata p) external { (address payable to, uint256 a) = abi.decode(p, (address, uint256)); to.transfer(a); } }
 
-=== Qh1 tx.origin returned by a helper | ac:set@medium
+=== Qh1 tx.origin returned by a helper | ac:set@medium txo:set@high
 pragma solidity ^0.8.20;
 contract A { address boss = msg.sender; uint256 x; function _s() internal view returns (address) { return tx.origin; } function set(uint256 v) external { require(_s() == boss); x = v; } }
 
-=== Qh2 call result thrown away in assembly | unc:pay | gap
+=== Qh2 call result thrown away in assembly | unc:pay@high
 pragma solidity ^0.8.20;
 contract A { address immutable w; constructor() { w = msg.sender; } function pay() external { address t = w; assembly { pop(call(gas(), t, selfbalance(), 0, 0, 0, 0)) } } receive() external payable {} }
 
-=== Qh3 call result ignored in assembly local | unc:pay | gap
+=== Qh3 call result ignored in assembly local | unc:pay@high
 pragma solidity ^0.8.20;
 contract A { address immutable w; constructor() { w = msg.sender; } function pay() external { address t = w; assembly { let ok := call(gas(), t, selfbalance(), 0, 0, 0, 0) } } receive() external payable {} }
 
-=== Qh4 block values in assembly choose the winner | rnd:draw | gap
+=== Qh4 block values in assembly choose the winner | rnd:draw@medium
 pragma solidity ^0.8.20;
 contract A { address[] p; address public winner; function enter() external payable { require(msg.value == 1); p.push(msg.sender); } function draw() external { uint256 s; assembly { s := xor(timestamp(), prevrandao()) } winner = p[s % p.length]; } }
 

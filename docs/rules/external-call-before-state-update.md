@@ -20,7 +20,7 @@ Findings with `low` confidence never change the exit code.
 ## What it does not flag
 
 - Writes that happen before the call (the checks-effects-interactions order).
-- Functions with a `nonReentrant` style modifier, or a lock variable that is checked and set before the call and reset after it.
+- Functions with a `nonReentrant` style modifier, or a lock variable that is checked and set before the call and reset after it. A modifier with such a name that only adds to a counter, and checks nothing, does not count.
 - `staticcall`, `send` and `transfer`, calls through a contract interface, and `safeTransfer` style helpers in a library.
 - Constructors, and branches that return before any write.
 - It looks at one function and the code it uses. It does not follow a call back into a different function of the contract (cross-function or read-only reentrancy).

@@ -29,7 +29,7 @@ export const externalCallBeforeStateUpdateRule: RuleDefinition = {
 		],
 		ignores: [
 			"Writes that happen before the call (the checks-effects-interactions order).",
-			"Functions with a `nonReentrant` style modifier, or a lock variable that is checked and set before the call and reset after it.",
+			"Functions with a `nonReentrant` style modifier, or a lock variable that is checked and set before the call and reset after it. A modifier with such a name that only adds to a counter, and checks nothing, does not count.",
 			"`staticcall`, `send` and `transfer`, calls through a contract interface, and `safeTransfer` style helpers in a library.",
 			"Constructors, and branches that return before any write.",
 			"It looks at one function and the code it uses. It does not follow a call back into a different function of the contract (cross-function or read-only reentrancy).",
@@ -68,9 +68,34 @@ function isProtected({ fn, model, contract }: FunctionTarget): boolean {
 	})
 }
 
-/** A lock by its name. When its code is known, it has to set something. */
+/**
+ * A lock by its name. When its code is known, it has to set something: a counter that it never
+ * checks locks nothing.
+ */
 function isNamedLock(name: string, target: CallTarget | undefined): boolean {
-	return REENTRANCY_GUARD_RE.test(name) && (!target || changesState(target.fn.node.body))
+	const body = target?.fn.node.body
+	return REENTRANCY_GUARD_RE.test(name) && (!target || (changesState(body) && !onlyCounts(body)))
+}
+
+/** `modifier nonReentrant() { calls++; _; }`: it adds to numbers, and does nothing else. */
+function onlyCounts(body: unknown): boolean {
+	let counts = 0
+	let isOther = false
+	walkAst(body, ({ node }) => {
+		const isCount =
+			(node.type === "UnaryOperation" && ["++", "--"].includes(node.operator)) ||
+			(node.type === "BinaryOperation" && ["+=", "-="].includes(node.operator))
+		if (isCount) {
+			counts += 1
+			return
+		}
+		// A write, a check, a helper or assembly.
+		isOther ||=
+			getWriteTargets(node).length > 0 ||
+			["IfStatement", "RevertStatement", "InlineAssemblyStatement"].includes(node.type) ||
+			(node.type === "FunctionCall" && node.expression.type === "Identifier")
+	})
+	return counts > 0 && !isOther
 }
 
 function modifiersOf(

@@ -6,6 +6,21 @@ is a git tag with a GitHub release. From 0.1.1, each version is also on npm as
 
 ## Unreleased
 
+### Fixed
+
+- Most of the known gap cases in `test/cases` now pass (#13). `unchecked-low-level-call`
+  reports a call result that inline assembly pops or never reads. `weak-randomness` follows
+  block values through helpers and inline assembly, and reports a hash of them that is
+  stored, returned, compared or shifted. `tx-origin-auth` follows `tx.origin` through helpers
+  and modifier arguments. `external-call-before-state-update` no longer counts a counter it
+  never checks as a lock, and `unbounded-storage-loop` accepts a list whose every push is
+  capped. `missing-access-control` tells an access check from a test that checks nobody,
+  reports rights given to others, `_mint` and `_burn` of a missing standard token, payouts
+  from a record the caller picks, a check in a loop over a list that may be empty, a
+  `_msgSender()` that reads the sender from the calldata, and the facets of a diamond. A
+  payout of the caller's own record and a check inside a loop before a `break` are no longer
+  reported.
+
 ## 0.1.1 - 2026-12-05
 
 The first release on npm. The analyzer is the same as in 0.1.0: only the version it reports

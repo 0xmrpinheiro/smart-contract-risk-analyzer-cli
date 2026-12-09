@@ -1,7 +1,8 @@
 import { createFinding, signatureSpan } from "../core/analyzer"
 import { type ASTNode, unwrapParens, walkAst } from "../core/ast"
+import type { ContractModel } from "../core/contract-model"
 import type { Scope } from "../core/scope"
-import { getCallName, pathOf } from "../core/syntax"
+import { ASSIGNMENT_OPERATORS, getCallName, pathOf } from "../core/syntax"
 import type { Finding, RuleDefinition } from "../core/types"
 import {
 	type FunctionTarget,
@@ -28,6 +29,7 @@ export const unboundedStorageLoopRule: RuleDefinition = {
 		],
 		ignores: [
 			"Loops with a fixed number of rounds, or over a fixed-size or constant array.",
+			"Loops over a stored list whose every push first checks a fixed cap, such as `require(tokens.length < MAX_TOKENS)`.",
 			"Loops over arrays the caller passes in.",
 			"Loops with a second, fixed limit, such as `i < list.length && i < 50`, or a `gasleft()` check.",
 			"Binary searches and other loops that need few rounds.",
@@ -287,13 +289,135 @@ function isStored(limit: ASTNode, loop: ASTNode, scope: Scope): boolean {
 	return stored
 }
 
-/** `signers.length` of `address[3] signers` */
+/** `signers.length` of `address[3] signers`, or of a list that never grows past a fixed cap. */
 function isFixedLength(node: ASTNode, scope: Scope): boolean {
 	const list =
 		node.type === "MemberAccess" && node.memberName === "length" ? node.expression : undefined
-	const type =
-		list?.type === "Identifier" ? scope.model?.stateVariables.get(list.name)?.typeName : undefined
-	return type?.type === "ArrayTypeName" && type.length !== null
+	if (list?.type !== "Identifier" || !scope.model) {
+		return false
+	}
+	const type = scope.model.stateVariables.get(list.name)?.typeName
+	return (
+		type?.type === "ArrayTypeName" && (type.length !== null || isCappedList(list.name, scope.model))
+	)
+}
+
+const cappedLists = new WeakMap<ContractModel, Map<string, boolean>>()
+
+/**
+ * A stored list that every push checks against a fixed cap first, and that grows no other way:
+ * `require(tokens.length < MAX_TOKENS); tokens.push(t);`
+ */
+function isCappedList(name: string, model: ContractModel): boolean {
+	const known = cappedLists.get(model) ?? new Map<string, boolean>()
+	cappedLists.set(model, known)
+	const cached = known.get(name)
+	if (cached !== undefined) {
+		return cached
+	}
+
+	let pushes = 0
+	let isOpen = false
+	for (const fn of model.lineage.flatMap((contract) => contract.functions)) {
+		const caps: number[] = []
+		walkAst(fn.node.body, ({ node, ancestors }) => {
+			const isDirect = ancestors.every(({ type }) => DIRECT_PARENTS.includes(type))
+			if (isDirect && isCapCheck(node, name, model)) {
+				caps.push(startOfNode(node))
+			}
+		})
+
+		walkAst(fn.node.body, ({ node, parent }) => {
+			const callee = node.type === "FunctionCall" ? (node.expression as ASTNode) : undefined
+			if (
+				callee?.type === "MemberAccess" &&
+				callee.memberName === "push" &&
+				pathOf(callee.expression as ASTNode) === name
+			) {
+				pushes += 1
+				isOpen ||= !caps.some((start) => start < startOfNode(node))
+			}
+
+			// `tokens = list`, `tokens.length++`, or the list handed to code that may push to it.
+			const isWhole = node.type === "Identifier" && node.name === name
+			const isAssigned =
+				parent?.type === "BinaryOperation" && parent.operator === "=" && parent.left === node
+			const isLength =
+				node.type === "MemberAccess" &&
+				node.memberName === "length" &&
+				pathOf(node) === `${name}.length`
+			const isLengthChanged =
+				isLength &&
+				((parent?.type === "UnaryOperation" && ["++", "--"].includes(parent.operator)) ||
+					(parent?.type === "BinaryOperation" &&
+						ASSIGNMENT_OPERATORS.has(parent.operator) &&
+						parent.left === node))
+			const isHandedOver =
+				isWhole && parent?.type === "FunctionCall" && (parent.arguments as ASTNode[]).includes(node)
+			isOpen ||= (isWhole && isAssigned) || isLengthChanged || isHandedOver
+		})
+	}
+
+	const isCapped = pushes > 0 && !isOpen
+	known.set(name, isCapped)
+	return isCapped
+}
+
+/** `require(tokens.length < MAX_TOKENS)`, or `if (tokens.length >= MAX_TOKENS) revert Full();` */
+function isCapCheck(node: ASTNode, name: string, model: ContractModel): boolean {
+	const isRequire =
+		node.type === "FunctionCall" &&
+		node.expression.type === "Identifier" &&
+		node.expression.name === "require"
+	const condition = isRequire
+		? (node.arguments[0] as ASTNode | undefined)
+		: node.type === "IfStatement" && stops(node.trueBody as ASTNode)
+			? (node.condition as ASTNode)
+			: undefined
+	const current = condition && unwrapParens(condition)
+	if (current?.type !== "BinaryOperation") {
+		return false
+	}
+
+	// What has to hold to go on, or what makes the branch leave, with the length on the left.
+	const length = `${name}.length`
+	const left = unwrapParens(current.left as ASTNode)
+	const right = unwrapParens(current.right as ASTNode)
+	const onLeft = isRequire ? ["<", "<="] : [">", ">=", "=="]
+	const onRight = isRequire ? [">", ">="] : ["<", "<=", "=="]
+	return (
+		(onLeft.includes(current.operator) && pathOf(left) === length && isFixedValue(right, model)) ||
+		(onRight.includes(current.operator) && pathOf(right) === length && isFixedValue(left, model))
+	)
+}
+
+/** A branch that always leaves: `revert Full();`, `revert("full")` or `return`. */
+function stops(node: ASTNode | undefined): boolean {
+	const last = node?.type === "Block" ? (node.statements.at(-1) as ASTNode | undefined) : node
+	const expression = last?.type === "ExpressionStatement" ? (last.expression as ASTNode) : last
+	return (
+		last?.type === "RevertStatement" ||
+		last?.type === "ReturnStatement" ||
+		(expression?.type === "FunctionCall" && getCallName(expression) === "revert")
+	)
+}
+
+/** A number, a constant or immutable value, or arithmetic on them. */
+function isFixedValue(node: ASTNode, model: ContractModel): boolean {
+	const current = unwrapParens(node)
+	if (current.type === "NumberLiteral") {
+		return true
+	}
+	if (current.type === "Identifier") {
+		const variable = model.stateVariables.get(current.name)
+		return Boolean(variable?.isConstant || variable?.isImmutable)
+	}
+	return (
+		current.type === "BinaryOperation" &&
+		["+", "-", "*", "/"].includes(current.operator) &&
+		isFixedValue(current.left as ASTNode, model) &&
+		isFixedValue(current.right as ASTNode, model)
+	)
 }
 
 function isIndexOf(access: ASTNode, node: ASTNode): boolean {

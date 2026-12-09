@@ -9,11 +9,11 @@ commit, runs the built CLI with `--format json`, and joins every finding to a ha
 **No label on this page is a vulnerability claim about the named project.** The projects are well
 reviewed. A label only says whether a `scra` finding would help a reviewer of that code.
 
-- Tool: `scra` 0.1.0, commit `60a54a5777cdbdd918740a84ebadac4069531a02`
+- Tool: `scra` 0.1.1, commit `7fd92fb2f3e1504e0a1a5a103a3dbfa107ef1988`
 - Rules frozen at commit `bf5a8002dbf472b0bf8c17b84a93a5976d3bf4d5` on 2026-12-05
 - Held-out set labelled once, after the freeze, on 2026-12-05
-- Rule changes after the freeze: 2 commit(s) (see [Changes after the freeze](#changes-after-the-freeze))
-- Generated on 2026-12-05
+- Rule changes after the freeze: 3 commit(s) (see [Changes after the freeze](#changes-after-the-freeze))
+- Generated on 2026-12-09
 
 ## Headline: held-out set
 
@@ -22,17 +22,18 @@ The held-out set was not used to change what any rule finds. After it was labell
 | Held-out set | Value |
 | --- | --- |
 | Lines of code | 5704 |
-| Findings | 27 |
-| Findings per 1,000 lines | 4.73 |
+| Findings | 28 |
+| Findings per 1,000 lines | 4.91 |
 | Actionable per 1,000 lines | 0.00 |
-| Intentional per 1,000 lines | 3.51 |
+| Intentional per 1,000 lines | 3.68 |
 | Wrong per 1,000 lines | 1.23 |
-| Files with no finding | 99 of 111 (89%) |
+| Files with no finding | 98 of 111 (88%) |
 
 ## Changes after the freeze
 
 - 2026-12-05, commit `ee07f9aef10cd444baddfaf8ec8be6b6f76f66a5`: Two rule fixes from a code review, with small made-up contracts as tests, not from held-out findings. A caller check in a loop body no longer covers the body when break, continue or return can leave the body before the check (this had hidden true missing-access-control findings). Before Solidity 0.5, var x = s[k] now points into storage only for a struct, array or mapping, not for a contract-type value (this had given a new false positive). Running analyze and check on all five corpora at this commit gives the same findings as at the freeze (same keys, lines, severities and messages), so every held-out number is unchanged.
 - 2026-12-05, commit `772e8216da525b3218759f328184e3600fb631a0`: Default severities lowered with the owner's approval, because the held-out set had 0 actionable findings for these rules (0 of 18 for missing-access-control, 0 of 4 for external-call-before-state-update, 0 of 4 for delegatecall-usage). missing-access-control: high to medium, and its less-sure (low-confidence) findings from medium to low. external-call-before-state-update: high to medium. delegatecall-usage: critical to high; its per-finding ratings did not change. No rule finds anything new or different. Running analyze and check on all five corpora at this commit gives the same findings as before (same keys, lines and messages); only the severity of the missing-access-control and external-call-before-state-update findings changed. The severity fields in the labels were updated to match; no label or reason changed, so every held-out count is unchanged.
+- 2026-12-09, commit `7fd92fb2f3e1504e0a1a5a103a3dbfa107ef1988`: Rule fixes for the known gap cases in test/cases (#13), each with small made-up contracts as tests, not from held-out findings. unchecked-low-level-call reports a call result that inline assembly pops or never reads. weak-randomness and tx-origin-auth follow values through helpers, modifier arguments and inline assembly. external-call-before-state-update no longer counts a counter as a lock, unbounded-storage-loop accepts a list whose pushes are capped, and missing-access-control recognises more checks and more ways to move funds or rights. Running analyze and check on all five corpora at this commit gives the same findings as before (same keys, lines, severities and messages), plus two new unchecked-low-level-call findings, both labelled intentional: OpenZeppelin Blockhash._historyStorageCall in the tuning set and Safe CompatibilityFallbackHandler.simulate in the held-out set. The Safe numbers now include a finding of a rule changed after the freeze, so they are no longer fully held out; every other held-out count is unchanged.
 
 To check this again, build the commit named at the top of this page and run:
 
@@ -87,10 +88,10 @@ Lines of code are lines with something other than white space or a comment, in t
 
 | Corpus | Tag | Commit | Analyzed | Files | Lines of code | Findings | Labelled | Files with no finding | Read problems in analyzed files |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| OpenZeppelin Contracts | `v5.7.0` | `cab19933c33c` | `contracts` minus `contracts/mocks`, `contracts/vendor` | 247 | 17144 | 28 | 28 | 234 | 0 |
+| OpenZeppelin Contracts | `v5.7.0` | `cab19933c33c` | `contracts` minus `contracts/mocks`, `contracts/vendor` | 247 | 17144 | 29 | 29 | 233 | 0 |
 | Solmate | none | `89365b880c4f` | `src` minus `src/test` | 20 | 1425 | 0 | 0 | 20 | 0 |
 | Uniswap v3-core | `v1.0.0` | `e3589b192d0b` | `contracts` minus `contracts/test` | 33 | 1983 | 7 | 7 | 31 | 0 |
-| Safe smart account | `v1.4.1` | `bf943f80fec5` | `contracts` minus `contracts/test`, `contracts/examples` | 33 | 1064 | 10 | 10 | 24 | 0 |
+| Safe smart account | `v1.4.1` | `bf943f80fec5` | `contracts` minus `contracts/test`, `contracts/examples` | 33 | 1064 | 11 | 11 | 23 | 0 |
 | Uniswap v4-core (Foundry project with lib/ submodules) | `v4.0.0` | `e50237c43811` | `.` minus `src/test` | 45 | 2657 | 10 | 10 | 44 | 0 |
 
 - OpenZeppelin Contracts: https://github.com/OpenZeppelin/openzeppelin-contracts at `cab19933c33c2ad1d4c7a84864a3601dddfd16f3` (tag `v5.7.0`)
@@ -115,7 +116,7 @@ Lines of code are lines with something other than white space or a comment, in t
 | `delegatecall-usage` | high | 4 | 4 | 0 | 4 | 0 | 0% |
 | `selfdestruct-usage` | critical | 0 | 0 | 0 | 0 | 0 | n/a |
 | `external-call-before-state-update` | medium | 4 | 4 | 0 | 4 | 0 | 0% |
-| `unchecked-low-level-call` | high | 0 | 0 | 0 | 0 | 0 | n/a |
+| `unchecked-low-level-call` | high | 1 | 1 | 0 | 1 | 0 | 0% |
 | `tx-origin-auth` | high | 0 | 0 | 0 | 0 | 0 | n/a |
 | `missing-access-control` | medium | 18 | 18 | 0 | 11 | 7 | 0% |
 | `weak-randomness` | medium | 0 | 0 | 0 | 0 | 0 | n/a |
@@ -126,19 +127,19 @@ Lines of code are lines with something other than white space or a comment, in t
 | Tuning set | Value |
 | --- | --- |
 | Lines of code | 18569 |
-| Findings | 28 |
-| Findings per 1,000 lines | 1.51 |
+| Findings | 29 |
+| Findings per 1,000 lines | 1.56 |
 | Actionable per 1,000 lines | 0.00 |
-| Intentional per 1,000 lines | 0.92 |
+| Intentional per 1,000 lines | 0.97 |
 | Wrong per 1,000 lines | 0.59 |
-| Files with no finding | 254 of 267 (95%) |
+| Files with no finding | 253 of 267 (95%) |
 
 | Rule | Default severity | Findings | Labelled | Actionable | Intentional | Wrong | Actionable share |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `delegatecall-usage` | high | 5 | 5 | 0 | 5 | 0 | 0% |
 | `selfdestruct-usage` | critical | 0 | 0 | 0 | 0 | 0 | n/a |
 | `external-call-before-state-update` | medium | 4 | 4 | 0 | 4 | 0 | 0% |
-| `unchecked-low-level-call` | high | 0 | 0 | 0 | 0 | 0 | n/a |
+| `unchecked-low-level-call` | high | 1 | 1 | 0 | 1 | 0 | 0% |
 | `tx-origin-auth` | high | 0 | 0 | 0 | 0 | 0 | n/a |
 | `missing-access-control` | medium | 12 | 12 | 0 | 1 | 11 | 0% |
 | `weak-randomness` | medium | 0 | 0 | 0 | 0 | 0 | n/a |
@@ -240,7 +241,7 @@ Solhint 6.2.5, installed from npm in a scratch folder, with every rule of its se
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Missing access control | `missing-access-control` | none | 18 | 0 | 0 | 18 (0/11/7) | 0 | no |
 | State change after a low-level call | `external-call-before-state-update` | `reentrancy` | 4 | 0 | 0 | 4 (0/4/0) | 0 | no |
-| Unchecked call result | `unchecked-low-level-call` | `no-unchecked-calls`, `check-send-result` | 0 | 0 | 0 | 0 (0/0/0) | 0 | yes (`no-unchecked-calls`) |
+| Unchecked call result | `unchecked-low-level-call` | `no-unchecked-calls`, `check-send-result` | 1 | 0 | 0 | 1 (0/1/0) | 0 | yes (`no-unchecked-calls`) |
 | tx.origin | `tx-origin-auth` | `avoid-tx-origin` | 0 | 0 | 0 | 0 (0/0/0) | 0 | yes (`avoid-tx-origin`) |
 | delegatecall | `delegatecall-usage` | `avoid-low-level-calls` | 4 | 0 | 0 | 4 (0/4/0) | 0 | yes (`avoid-low-level-calls`) |
 | selfdestruct | `selfdestruct-usage` | `avoid-suicide` | 0 | 0 | 0 | 0 (0/0/0) | 0 | no |
@@ -280,7 +281,7 @@ Default-high and default-critical rules on the held-out set, and rules whose def
 | `delegatecall-usage` | high (was critical) | 4 | 0% | lowered from critical to high on 2026-12-05 (applied); lower the default to medium (not applied) |
 | `selfdestruct-usage` | critical | 0 | n/a | no held-out findings: no data |
 | `external-call-before-state-update` | medium (was high) | 4 | 0% | lowered from high to medium on 2026-12-05 (applied) |
-| `unchecked-low-level-call` | high | 0 | n/a | no held-out findings: no data |
+| `unchecked-low-level-call` | high | 1 | 0% | lower the default to medium (not applied) |
 | `tx-origin-auth` | high | 0 | n/a | no held-out findings: no data |
 | `missing-access-control` | medium (was high) | 18 | 0% | lowered from high to medium on 2026-12-05 (applied) |
 
@@ -292,10 +293,12 @@ Default-high and default-critical rules on the held-out set, and rules whose def
 | openzeppelin-contracts | `external-call-before-state-update` | 4 | 4 | 0 | 4 | 0 |
 | openzeppelin-contracts | `missing-access-control` | 12 | 12 | 0 | 1 | 11 |
 | openzeppelin-contracts | `unbounded-storage-loop` | 7 | 7 | 0 | 7 | 0 |
+| openzeppelin-contracts | `unchecked-low-level-call` | 1 | 1 | 0 | 1 | 0 |
 | uniswap-v3-core | `missing-access-control` | 7 | 7 | 0 | 4 | 3 |
 | safe-smart-account | `delegatecall-usage` | 4 | 4 | 0 | 4 | 0 |
 | safe-smart-account | `missing-access-control` | 5 | 5 | 0 | 3 | 2 |
 | safe-smart-account | `unbounded-storage-loop` | 1 | 1 | 0 | 1 | 0 |
+| safe-smart-account | `unchecked-low-level-call` | 1 | 1 | 0 | 1 | 0 |
 | uniswap-v4-core | `external-call-before-state-update` | 4 | 4 | 0 | 4 | 0 |
 | uniswap-v4-core | `missing-access-control` | 6 | 6 | 0 | 4 | 2 |
 
@@ -323,6 +326,7 @@ Default-high and default-critical rules on the held-out set, and rules whose def
 | openzeppelin-contracts | `missing-access-control` | `contracts/proxy/utils/UUPSUpgradeable.sol:88` | `UUPSUpgradeable.upgradeToAndCall` | medium | intentional | Reported only through UUPSUpgradeableMock (excluded mocks folder), whose empty _authorizeUpgrade is a test mock; the library leaves the check to the inheriting contract. |
 | openzeppelin-contracts | `missing-access-control` | `contracts/token/ERC20/ERC20.sol:142` | `ERC20.transferFrom` | medium | wrong | _spendAllowance still requires an allowance; ERC20TemporaryApproval only adds a transient allowance that the owner set, which the tool does not read. |
 | openzeppelin-contracts | `missing-access-control` | `contracts/token/ERC20/extensions/ERC20FlashMint.sol:105` | `ERC20FlashMint.flashLoan` | medium | wrong | The receiver must return the ERC-3156 magic value and approve repayment; _spendAllowance on the receiver then burns the loan plus fee. |
+| openzeppelin-contracts | `unchecked-low-level-call` | `contracts/utils/Blockhash.sol:48` | `Blockhash._historyStorageCall` | high | intentional | The staticcall result is popped on purpose: the output word at 0x20 is zeroed first, so a failed call returns a zero hash. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/utils/LowLevelCall.sol:76` | `LowLevelCall.delegatecallNoReturn` | high | intentional | A low-level call helper library; delegatecall to the target its caller passes is the documented purpose. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/utils/LowLevelCall.sol:90` | `LowLevelCall.delegatecallReturn64Bytes` | medium | intentional | A low-level call helper library; delegatecall to the target its caller passes is the documented purpose. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/utils/SimulateCall.sol:26` | `SimulateCall.simulateCall` | medium | intentional | Delegatecalls a simulator that SimulateCall deploys itself with fixed code, to run a call and undo it. |
@@ -342,6 +346,7 @@ Default-high and default-critical rules on the held-out set, and rules whose def
 | safe-smart-account | `delegatecall-usage` | `contracts/base/Executor.sol:31` | `Executor.execute` | high | intentional | Internal executor for owner-approved Safe transactions; the DelegateCall operation is a documented Safe feature. |
 | safe-smart-account | `unbounded-storage-loop` | `contracts/base/OwnerManager.sol:154` | `OwnerManager.getOwners` | low | intentional | View function over the owner list, which only owners can grow. |
 | safe-smart-account | `delegatecall-usage` | `contracts/common/StorageAccessible.sol:43` | `StorageAccessible.simulateAndRevert` | critical | intentional | Anyone can delegatecall any code, but the assembly always ends in revert, so no state change stays. |
+| safe-smart-account | `unchecked-low-level-call` | `contracts/handler/CompatibilityFallbackHandler.sol:134` | `CompatibilityFallbackHandler.simulate` | high | intentional | simulateAndRevert always reverts, so the call result is always false; the code comment says so, and the outcome is read from the return data. |
 | safe-smart-account | `missing-access-control` | `contracts/libraries/MultiSend.sol:30` | `MultiSend.multiSend` | medium | intentional | A batch helper that reverts unless called by delegatecall; the calling Safe decides who may use it. |
 | safe-smart-account | `delegatecall-usage` | `contracts/libraries/MultiSend.sol:60` | `MultiSend.multiSend` | high | intentional | Batched delegatecall is the documented purpose of MultiSend, used by delegatecall from a Safe. |
 | safe-smart-account | `missing-access-control` | `contracts/libraries/MultiSendCallOnly.sol:25` | `MultiSendCallOnly.multiSend` | medium | intentional | A stateless batch helper that holds no funds; it is meant to be delegatecalled by a Safe, which checks owners. |

@@ -317,6 +317,10 @@ cases(
 			"function f(uint256 x) external payable { uint256 v = msg.value; fee = x; }",
 		],
 		[
+			"a check in a loop that the caller can make run zero times",
+			"function f(uint256 x, uint256 n) external { for (uint256 i; i < n; i++) { require(msg.sender == owner); } fee = x; }",
+		],
+		[
 			"assembly that reverts for another reason",
 			"function f(uint256 x) external { assembly { let c := caller() let ok := call(gas(), c, 0, 0, 0, 0, 0) if iszero(ok) { revert(0, 0) } } fee = x; }",
 		],
@@ -343,7 +347,11 @@ cases(
 		["a switch that can only be turned on", "function f() external { tradingEnabled = true; }"],
 		[
 			"a check that may not run",
-			"function f(uint256 x, uint256 n) external { for (uint256 i; i < n; i++) { require(msg.sender == owner); } fee = x; }",
+			"function f(uint256 x) external { for (uint256 i; i < index; i++) { require(msg.sender == owner); } fee = x; }",
+		],
+		[
+			"a check in a loop over a list of a length that is checked",
+			"function f(uint256 x, uint256 n) external { require(n >= MAX); for (uint256 i; i < n; i++) { require(msg.sender == owner); } fee = x; }",
 		],
 	],
 )

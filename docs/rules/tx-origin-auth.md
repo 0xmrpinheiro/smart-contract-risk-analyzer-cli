@@ -13,14 +13,15 @@ Findings with `low` confidence never change the exit code.
 
 ## What it flags
 
-- A comparison of `tx.origin` with another value, also through a local copy or `payable(tx.origin)`, and `origin()` compared in inline assembly.
+- A comparison of `tx.origin` with another value, also through a local copy, `payable(tx.origin)` or an internal function that returns it, and `origin()` compared in inline assembly.
 - A lookup such as `isAdmin[tx.origin]` or `hasRole(role, tx.origin)` that is used in a condition.
+- `tx.origin` passed to a modifier that compares or looks up what it receives, as in `function set() external by(tx.origin)`.
 - `tx.origin == msg.sender`, used to block contract callers, is reported as low: it also blocks smart wallets.
 
 ## What it does not flag
 
 - A comparison of `tx.origin` with the zero address.
-- `tx.origin` that is only logged, stored, or used as a key for a counter.
+- `tx.origin` that is only logged, stored, or used as a key for a counter, and a comparison whose result is only logged.
 
 ## Suggested fix
 

@@ -15,7 +15,7 @@ contract FeeToken is ERC20, Ownable {
     }
 }
 
-=== B02 | ac:mint | gap
+=== B02 | ac:mint@medium
 pragma solidity ^0.8.20;
 import {ERC20} from "solmate/tokens/ERC20.sol";
 contract RewardToken is ERC20("Reward", "RWD", 18) {
@@ -260,7 +260,7 @@ contract AdminProxy is ProxyStorage {
     function implementation() external view returns (address) { return _impl; }
 }
 
-=== B19 | ac:unstake | gap
+=== B19 | ac:unstake@medium
 pragma solidity ^0.8.20;
 interface IERC721 { function transferFrom(address, address, uint256) external; }
 contract NFTStaking {
@@ -431,7 +431,7 @@ contract EtherBank {
     }
 }
 
-=== B32 | ac:withdraw@medium re:withdraw@medium
+=== B32 | re:withdraw@medium
 pragma solidity ^0.4.19;
 contract PrivateBank {
     mapping (address => uint) public credit;
@@ -640,7 +640,7 @@ contract Splitter {
     receive() external payable {}
 }
 
-=== B45 | unc:_send | gap
+=== B45 | unc:_send@high
 pragma solidity ^0.8.20;
 library Eth {
     function _send(address to, uint256 amt) internal {
@@ -677,7 +677,7 @@ contract Hot {
     }
 }
 
-=== B48 | txo:_check | gap
+=== B48 | ac:setRate@medium txo:_check@high
 pragma solidity ^0.8.20;
 abstract contract Auth {
     address internal boss;
@@ -777,7 +777,7 @@ contract Dice {
     }
 }
 
-=== B55 | rnd:breed | gap
+=== B55 | rnd:breed@medium
 pragma solidity ^0.8.20;
 contract Kitties {
     struct Cat { uint256 genes; uint64 born; }
@@ -873,7 +873,7 @@ contract Vault4 {
     receive() external payable {}
 }
 
-=== B61 | ac:grantRole | gap
+=== B61 | ac:grantRole@medium
 pragma solidity ^0.8.20;
 contract Roles {
     mapping(bytes32 => mapping(address => bool)) private _has;
@@ -901,7 +901,7 @@ contract TimelockLite {
     }
 }
 
-=== B63 | ac:burnFrom | gap
+=== B63 | ac:burnFrom@medium
 pragma solidity ^0.8.20;
 import "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 contract Burny is ERC20 {

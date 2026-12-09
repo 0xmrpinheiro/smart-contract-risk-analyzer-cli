@@ -54,9 +54,9 @@ does not prove that the code is free of bugs.
 ## Measured on public code
 
 On three well-reviewed projects that were not used to tune the rules (Uniswap v3-core,
-Safe smart account 1.4.1 and Uniswap v4-core, 5,704 lines of code), `scra` reported 27
-findings, 4.7 per 1,000 lines. None was labelled actionable: 20 point at deliberate designs,
-such as the delegatecall of a proxy, and 7 are wrong. 99 of the 111 files had no finding.
+Safe smart account 1.4.1 and Uniswap v4-core, 5,704 lines of code), `scra` reported 28
+findings, 4.9 per 1,000 lines. None was labelled actionable: 21 point at deliberate designs,
+such as the delegatecall of a proxy, and 7 are wrong. 98 of the 111 files had no finding.
 [docs/precision.md](docs/precision.md) has the method, every label with its reason, recall on
 SmartBugs Curated and a comparison with Solhint. No label is a claim that these projects have
 a vulnerability. A separate workflow runs the benchmark every week and on pull requests. It
@@ -407,14 +407,16 @@ Some rules rely on names, because source code alone does not say who is trusted:
 - When the code of a modifier or a base contract is missing, names such as `onlyOwner`
   or `_checkRole` count as access checks. The names `nonReentrant`,
   `initializer` and `onlyInitializing` count even when the code is there: the first has to
-  write something, the second to check and write something, the third to check something.
+  write something other than a counter it never checks, the second to check and write
+  something, the third to check something.
 - Names such as `owner`, `roles` or `balances` help decide how serious a finding is, and
   whether there is one.
 - A list that anyone can join still counts as a check. So does a check of the caller against
   any stored address: owning item 1 counts for code that changes item 2.
 - Inherited code, internal helpers, libraries and simple assembly are followed, but only to
-  a limited depth. Code beyond that may be missed or reported by mistake. Ignored
-  call results and weak randomness inside assembly are mostly missed.
+  a limited depth. Code beyond that may be missed or reported by mistake. Inside assembly,
+  an ignored call result is found only when it is popped or never read, and weak randomness
+  only when a hashed or mixed block value reaches a Solidity variable.
 - Payouts to a fixed stored address are not reported, even when anyone can start them.
 - When the caller pays something, the analyzer does not compare it with what the caller
   gets. Paying 1 wei for the whole balance is not reported.

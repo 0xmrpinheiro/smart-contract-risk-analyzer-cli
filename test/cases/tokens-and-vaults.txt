@@ -259,7 +259,7 @@ contract MyVault is ERC4626, Ownable { uint256 public fee; constructor(IERC20 a)
  function deposit(uint256 assets,address receiver) public override returns(uint256){ return super.deposit(assets, receiver); }
  function _withdraw(address caller,address receiver,address owner,uint256 a,uint256 s) internal override { super._withdraw(caller,receiver,owner,a,s); } }
 
-=== a025 OZ unresolved mint open | ~ac:mint@low
+=== a025 OZ unresolved mint open | ac:mint@medium
 pragma solidity ^0.8.20;
 import "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";

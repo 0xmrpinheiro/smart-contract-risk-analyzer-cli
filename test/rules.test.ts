@@ -338,6 +338,71 @@ function _check(address o, bytes32 w, bytes memory s) internal view { if (!Signa
 function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) external { _check(o, w, s); allowance[o][to] = x; } }`,
 		[],
 	],
+	[
+		"a fixed check, a stored switch or a call's result in assembly checks nobody",
+		"contract T { address owner; uint256 fee; bool paused; modifier onlyInitializing() { require(true); _; } receive() external payable {}\nfunction a(address o) external onlyInitializing { owner = o; }\nfunction b(uint256 f) external { assembly { if sload(paused.slot) { revert(0, 0) } log1(0, 0, caller()) } fee = f; }\nfunction c() external { assembly { if iszero(call(gas(), caller(), selfbalance(), 0, 0, 0, 0)) { revert(0, 0) } } }\nfunction d(uint256 f) external { assembly { let s := caller() if iszero(eq(s, sload(owner.slot))) { revert(0, 0) } } fee = f; } }",
+		["2:medium", "3:medium", "4:medium"],
+	],
+	[
+		"a count for the caller says nothing about who calls, and plural names",
+		"contract T { mapping(bytes32 => uint256) limits; mapping(address => uint256) calls; mapping(uint256 => uint256) prices;\nfunction a(bytes32 k, uint256 v) external { calls[msg.sender]++; limits[k] = v; }\nfunction b(uint256 id, uint256 p) external { prices[id] = p; } }",
+		["2:medium", "3:medium"],
+	],
+	[
+		"rights given to another address, and an answer from another contract that is dropped",
+		"interface IV { function validateCaller(bool ok) external view returns (bool); }\ncontract T { address boss; IV v; uint256 fee; mapping(bytes32 => mapping(address => bool)) _has; struct R { mapping(address => bool) members; } mapping(bytes32 => R) _r; mapping(address => bool) member;\nfunction a(bytes32 r, address who) external { _has[r][who] = true; }\nfunction b(bytes32 r, address who) external { _r[r].members[who] = true; }\nfunction c(uint256 f) external { v.validateCaller(msg.sender == boss); fee = f; }\nfunction join() external { member[msg.sender] = true; } }",
+		["3:medium", "4:medium", "5:medium"],
+	],
+	[
+		"a pushed entry built for the caller",
+		"contract T { struct Plan { address owner; uint256 price; } Plan[] plans; uint256[] prices;\nfunction create(uint256 p) external { plans.push(Plan(msg.sender, p)); }\nfunction add(uint256 p) external { prices.push(p); } }",
+		["3:low"],
+	],
+	[
+		"mint and burn of a missing standard token, and approvals for items that only exist",
+		'import "@openzeppelin/contracts/token/ERC20/ERC20.sol";\ncontract T is ERC20 { mapping(uint256 => address) public ownerOf; mapping(uint256 => address) public getApproved;\nfunction mint(address to, uint256 a) external { _mint(to, a); }\nfunction burnFrom(address who, uint256 a) external { _burn(who, a); }\nfunction approve(address s, uint256 id) external { require(ownerOf[id] != address(0)); getApproved[id] = s; }\nfunction burn(uint256 a) external { _burn(msg.sender, a); } }',
+		["3:medium", "4:medium", "5:medium"],
+	],
+	[
+		"taking back any staked item",
+		"interface IERC721 { function transferFrom(address, address, uint256) external; }\ncontract T { IERC721 nft; mapping(uint256 => address) public ownerOf;\nfunction stake(uint256 id) external { ownerOf[id] = msg.sender; nft.transferFrom(msg.sender, address(this), id); }\nfunction unstake(uint256 id) external { require(ownerOf[id] != address(0)); delete ownerOf[id]; nft.transferFrom(address(this), msg.sender, id); } }",
+		["4:medium"],
+	],
+	[
+		"a _msgSender that takes the sender from the calldata without asking who sent it",
+		"contract T { address owner = msg.sender; uint256 fee;\nfunction _msgSender() internal pure returns (address s) { assembly { s := shr(96, calldataload(sub(calldatasize(), 20))) } }\nfunction setFee(uint256 f) external { require(_msgSender() == owner); fee = f; } }\ncontract U { address owner = msg.sender; uint256 fee; address forwarder;\nfunction _msgSender() internal view returns (address s) { if (msg.sender == forwarder) { assembly { s := shr(96, calldataload(sub(calldatasize(), 20))) } } else { s = msg.sender; } }\nfunction setFee(uint256 f) external { require(_msgSender() == owner); fee = f; } }",
+		["3:medium"],
+	],
+	[
+		"the facets of a diamond",
+		"contract T { struct F { address facetAddress; uint96 position; } mapping(bytes4 => address) facets; mapping(bytes4 => F) selectorToFacet;\nfunction cut(bytes4 s, address f) external { facets[s] = f; }\nfunction cut2(bytes4 s, address f) external { selectorToFacet[s].facetAddress = f; } }",
+		["2:medium", "3:medium"],
+	],
+	[
+		"the funds of a record the caller picks, and a reward from a record that stays",
+		"contract T { struct O { address maker; uint256 amt; } mapping(uint256 => O) orders; mapping(uint256 => uint256) reward; receive() external payable {}\nfunction cancel(uint256 id) external { uint256 a = orders[id].amt; delete orders[id]; payable(msg.sender).transfer(a); }\nfunction poke(uint256 pool) external { payable(msg.sender).transfer(reward[pool]); } }",
+		["2:medium", "3:low"],
+	],
+	[
+		"the caller's own record, reduced after the call",
+		'contract T { mapping(address => uint256) acc;\nfunction collect(uint256 am) external { require(am <= acc[msg.sender]); (bool ok, ) = msg.sender.call{value: am}(""); if (ok) { acc[msg.sender] -= am; } } }',
+		[],
+	],
+	[
+		"a loop that checks the caller before it can leave",
+		"contract T { address owner; address admin;\nfunction a(uint256[] calldata ids, address o) external { for (uint256 i; i < ids.length; i++) { require(msg.sender == admin); owner = o; if (ids[i] == 0) { break; } } }\nfunction b(uint256[] calldata ids, address o) external { for (uint256 i; i < ids.length; i++) { owner = o; if (ids[i] == 0) { break; } require(msg.sender == admin); } } }",
+		["3:medium"],
+	],
+	[
+		"a helper that returns the owner of a registry the caller picks",
+		"interface IReg { function owner() external view returns (address); }\ncontract T { IReg reg; receive() external payable {} function _o(IReg r) internal view returns (address) { return r.owner(); } function _s() internal view returns (address) { return reg.owner(); }\nfunction take(IReg r, address payable to) external { require(_o(r) == msg.sender); to.transfer(address(this).balance); }\nfunction take2(address payable to) external { require(_s() == msg.sender); to.transfer(address(this).balance); } }",
+		["3:medium"],
+	],
+	[
+		"assembly that passes on the caller's payment, or takes from the caller's own record",
+		"contract T { mapping(address => uint256) b;\nfunction fwd(address to) external payable { assembly { if iszero(call(gas(), to, callvalue(), 0, 0, 0, 0)) { revert(0, 0) } } }\nfunction w(uint256 a) external { assembly { mstore(0, caller()) mstore(32, b.slot) let s := keccak256(0, 64) let v := sload(s) if lt(v, a) { revert(0, 0) } sstore(s, sub(v, a)) if iszero(call(gas(), caller(), a, 0, 0, 0, 0)) { revert(0, 0) } } } }",
+		[],
+	],
 ])
 
 table("unbounded-storage-loop", [
@@ -398,6 +463,26 @@ table("weak-randomness", [
 		"deadlines and time rounding",
 		"contract T { uint256 start; function drawWinner() external view returns (uint256) { require(block.timestamp >= start); return block.timestamp % 1 days; } }",
 		[],
+	],
+	[
+		"block values mixed or hashed in inline assembly",
+		"contract T { function f() external view returns (uint256) { uint256 s; assembly { s := xor(timestamp(), prevrandao()) }\nreturn s % 6; }\nfunction g() external view returns (uint256) { uint256 h; assembly { mstore(0, timestamp()) h := keccak256(0, 32) }\nreturn h % 6; } }",
+		["2", "4"],
+	],
+	[
+		"a helper that returns block values, and one that reports them itself",
+		"contract T { function _seed() internal view returns (bytes memory) { return abi.encode(block.timestamp, block.coinbase); }\nfunction _rand() internal view returns (uint256) { return uint256(keccak256(abi.encode(block.prevrandao))); }\nfunction f() external view returns (uint256) {\nreturn uint256(keccak256(_seed())) % 10; }\nfunction g() external view returns (uint256) { return _rand() % 10; } }",
+		["2", "4"],
+	],
+	[
+		"a random hash compared with a limit, shifted or kept, and xor kept in a variable",
+		"contract T { uint256 s; function f() external view returns (bool) {\nreturn uint256(keccak256(abi.encode(block.prevrandao))) < type(uint256).max / 100; }\nfunction g() external view returns (uint256) {\nreturn uint256(blockhash(block.number - 1)) >> 255; }\nfunction h() external {\ns = uint256(keccak256(abi.encode(s, block.prevrandao))); }\nfunction k() external view returns (bool) { uint256 r = uint256(uint160(msg.sender)) ^ block.timestamp;\nreturn r & 7 == 0; } }",
+		["2", "4", "6", "8"],
+	],
+	[
+		"a time slot returned by a function named for it",
+		"contract T { uint256 constant BUCKETS = 24; function slot() external view returns (uint256) { return block.timestamp % BUCKETS; }\nfunction hourBucket() external view returns (uint256) { return block.timestamp % 12; }\nfunction roll() external view returns (uint256) {\nreturn block.timestamp % 12; } }",
+		["4"],
 	],
 ])
 
@@ -463,14 +548,32 @@ table("tx-origin-auth", [
 		"contract T { event E(address a); function f() external { emit E(tx.origin); } }",
 		[],
 	],
+	[
+		"an internal function that returns it, and a modifier that receives it",
+		`contract T { ${OWNER} mapping(address => bool) ops; function _sender() internal view returns (address) { return tx.origin; } modifier by(address a) { require(a == owner); _; }\nfunction f() external view {\nrequire(_sender() == owner); }\nfunction g() external view {\nrequire(ops[_sender()]); }\nfunction h() external view\nby(tx.origin) {} }`,
+		["3:high", "5:high", "7:high"],
+	],
+	[
+		"a comparison that is only logged",
+		"contract T { event E(bool b); address relayer;\nfunction f() external { bool viaRelayer = tx.origin == relayer; emit E(viaRelayer); emit E(tx.origin == relayer); }\nfunction g() external { bool ok =\ntx.origin == relayer; emit E(ok); require(ok); } }",
+		["4:high"],
+	],
 ])
 
 test("a signature check inside a loop leaves a low-confidence finding", async () => {
 	const { findings } = await analyzeSource(
-		"contract T { uint256 fee; mapping(address => bool) isSigner; function f(uint256 x, bytes32 h, bytes[] calldata s) external { for (uint256 i; i < s.length; i++) { require(isSigner[ECDSA.recover(h, s[i])]); } fee = x; } }",
+		"contract T { uint256 fee; uint256 threshold; mapping(address => bool) isSigner; function f(uint256 x, bytes32 h, bytes[] calldata s) external { require(s.length >= threshold); for (uint256 i; i < s.length; i++) { require(isSigner[ECDSA.recover(h, s[i])]); } fee = x; } }",
 	)
 
 	expect(findings).toMatchObject([{ ruleId: "missing-access-control", confidence: "low" }])
+})
+
+test("a signature check inside a loop that may run zero times is no check", async () => {
+	const { findings } = await analyzeSource(
+		"contract T { uint256 fee; mapping(address => bool) isSigner; function f(uint256 x, bytes32 h, bytes[] calldata s) external { for (uint256 i; i < s.length; i++) { require(isSigner[ECDSA.recover(h, s[i])]); } fee = x; } }",
+	)
+
+	expect(findings).toMatchObject([{ ruleId: "missing-access-control", confidence: "medium" }])
 })
 
 table("external-call-before-state-update", [
@@ -495,6 +598,11 @@ table("external-call-before-state-update", [
 		["2"],
 	],
 	[
+		"a lock by name that only counts, and one that counts and checks",
+		`contract T { ${LEDGER} uint256 n; modifier nonReentrant() { n++; _; } modifier noReentrancy() { n += 1; uint256 local = n; _; require(local == n); }\nfunction f() external nonReentrant {\n(bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; }\nfunction g() external noReentrancy { (bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; } }`,
+		["3"],
+	],
+	[
 		"a helper that calls, and a helper that writes",
 		`contract T { ${LEDGER} function pay() internal { (bool ok, ) = msg.sender.call(""); require(ok); } function clear() internal { balances[msg.sender] = 0; }\nfunction f() external {\npay(); balances[msg.sender] = 0; }\nfunction g() external {\n(bool ok, ) = msg.sender.call(""); require(ok); clear(); } }`,
 		["3", "5"],
@@ -511,6 +619,16 @@ table("unchecked-low-level-call", [
 		"a result that the next call replaces",
 		`contract T { function f(address a) external {\n(bool ok, ) = a.call("");\n(ok, ) = a.call(""); require(ok); } }`,
 		["2"],
+	],
+	[
+		"results thrown away or never read in assembly",
+		"contract T { function f(address a) external { bool s; assembly {\npop(call(gas(), a, 0, 0, 0, 0, 0))\nlet ok := delegatecall(gas(), a, 0, 0, 0, 0)\ns := call(gas(), a, 0, 0, 0, 0, 0) } } }",
+		["2", "3", "4"],
+	],
+	[
+		"results read in assembly or later, a precompile, and a named return",
+		"contract T { function f(address a) external returns (bool r) { bool s; assembly { let ok := call(gas(), a, 0, 0, 0, 0, 0) if iszero(ok) { revert(0, 0) } pop(staticcall(gas(), 4, 0, 32, 0, 32)) s := call(gas(), a, 0, 0, 0, 0, 0) r := call(gas(), a, 0, 0, 0, 0, 0) } require(s); } }",
+		[],
 	],
 ])
 
@@ -529,6 +647,11 @@ table("unbounded-storage-loop", [
 		"fixed limits",
 		"contract T { bool paused; uint256 cursor; uint256 first; address[] list; function f(uint256[] calldata x) external { for (uint256 i; i < 10 && !paused; i++) {} for (uint256 i = cursor; i < cursor + 50; i++) {} for (uint256 i = first; i < 10; i++) {} for (uint256 i; i < x.length; i++) { x[i]; } } }",
 		[],
+	],
+	[
+		"lists whose every push checks a fixed cap",
+		"contract T { uint256 constant MAX = 8; address[] a; address[] b; address[] c; mapping(address => uint256) acc;\nfunction addA(address t) external { require(a.length < MAX); a.push(t); }\nfunction addB(address t) external { if (b.length >= MAX) revert(); b.push(t); }\nfunction addC(address t) external { require(c.length < MAX); c.push(t); } function addMore(address t) external { c.push(t); }\nfunction f() external { for (uint256 i; i < a.length; i++) acc[a[i]] = 1; for (uint256 i; i < b.length; i++) acc[b[i]] = 1; }\nfunction g() external {\nfor (uint256 i; i < c.length; i++) acc[c[i]] = 1; } }",
+		["7"],
 	],
 ])
 

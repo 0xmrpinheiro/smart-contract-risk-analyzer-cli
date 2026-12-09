@@ -10,6 +10,8 @@ export interface ContractModel {
 	stateVariables: Map<string, StateVariableInfo>
 	/** Finds the model of a library that this contract's file can see. */
 	findLibrary(name: string): ContractModel | undefined
+	/** Finds a contract, interface or library that this contract's file can see. */
+	findContract(name: string): ContractMetadata | undefined
 	/** Finds a function outside contracts that this contract's file can see. */
 	findFreeFunction(name: string, argumentCount: number): FunctionMetadata | undefined
 	/** The first value of an enum, which is also what unset entries hold. */
@@ -194,6 +196,10 @@ export function buildContractModels(parsedFiles: ParsedSource[]): ContractModels
 				const file = owner.get(contract)
 				const found = file && resolveBase(name, file)
 				return found?.kind === "library" ? models.get(found) : undefined
+			},
+			findContract(name) {
+				const file = owner.get(contract)
+				return file && resolveBase(name, file)
 			},
 			findFreeFunction(name, argumentCount) {
 				const file = owner.get(contract)

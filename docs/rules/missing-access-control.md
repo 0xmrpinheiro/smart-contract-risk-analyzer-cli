@@ -13,12 +13,12 @@ Findings with `low` confidence never change the exit code.
 
 ## What it flags
 
-- A public or external function without an access check that lets anyone change a setting (owner, admin, fee, price, limit, pause switch, list of rights) or take ownership.
+- A public or external function without an access check that lets anyone change a setting (owner, admin, fee, price, limit, pause switch, list of rights, the facets of a diamond) or take ownership.
 - Moving funds or balances of an account that the caller chooses, sending the contract's funds to whoever calls, and minting.
 - A low-level call or `delegatecall` to an address the caller chooses, or a `selfdestruct` that anyone can reach.
 - An `_authorizeUpgrade` that checks nothing.
-- Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing, or a signature that is not compared with a stored signer.
-- When it is less sure, for example when only some paths have a check, or a sensitive call such as `_mint` goes to a base contract whose code was not found, the finding is low with low confidence.
+- Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing or only `require(true)`, an inline assembly test of a call's result or of a stored switch, a signature that is not compared with a stored signer, a check inside a loop over a list the caller passes that may be empty, or a `_msgSender()` that takes the sender from the calldata without asking who sent it.
+- When it is less sure, for example when only some paths have a check, or a sensitive call such as `_setFee` goes to a base contract whose code was not found, the finding is low with low confidence. `_mint` and `_burn` of a missing standard token base, such as OpenZeppelin's or Solmate's `ERC20`, `ERC721` or `ERC1155`, are reported as usual.
 
 ## What it does not flag
 
