@@ -463,6 +463,56 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		"contract T { mapping(address => uint256) b;\nfunction fwd(address to) external payable { assembly { if iszero(call(gas(), to, callvalue(), 0, 0, 0, 0)) { revert(0, 0) } } }\nfunction w(uint256 a) external { assembly { mstore(0, caller()) mstore(32, b.slot) let s := keccak256(0, 64) let v := sload(s) if lt(v, a) { revert(0, 0) } sstore(s, sub(v, a)) if iszero(call(gas(), caller(), a, 0, 0, 0, 0)) { revert(0, 0) } } } }",
 		[],
 	],
+	[
+		"a payment of 1 wei for the whole balance",
+		"contract T { receive() external payable {}\nfunction take() external payable { require(msg.value >= 1 wei); payable(msg.sender).transfer(address(this).balance); } }",
+		["2:medium"],
+	],
+	[
+		"a fee that does not cover an amount the caller picks",
+		`${TOKEN}\ncontract T { IERC20 t; uint256 fee;\nfunction claim(address to, uint256 amt) external payable { require(msg.value == fee); require(t.transfer(to, amt)); } }`,
+		["3:medium"],
+	],
+	[
+		"tokens taken from the caller that do not cover an amount the caller picks",
+		`${TOKEN}\ncontract T { IERC20 a; IERC20 b;\nfunction redeem(uint256 burn, uint256 out, address to) external { require(a.transferFrom(msg.sender, address(this), burn)); require(b.transfer(to, out)); } }`,
+		["3:medium"],
+	],
+	[
+		"a fee that does not buy the right to pick a setting",
+		"contract T { uint256 price;\nfunction setPrice(uint256 p) external payable { require(msg.value >= 1 wei); price = p; } }",
+		["2:medium"],
+	],
+	[
+		"an amount that is made of what the caller pays",
+		`${TOKEN}\ncontract T { IERC20 a; IERC20 b; uint256 rate; mapping(address => uint256) bal;\nfunction swap(uint256 x, address to) external { require(a.transferFrom(msg.sender, address(this), x)); require(b.transfer(to, x * rate)); }\nfunction exit(uint256 x, address payable to) external { bal[msg.sender] -= x; to.transfer(x); } }`,
+		[],
+	],
+	[
+		"a prize that a draw decides after the caller paid to play, unless the winner picks the amount",
+		"contract T { uint256 last;\nfunction roulette() external payable { require(msg.value == 10 ether); require(block.timestamp != last); last = block.timestamp; if (block.timestamp % 15 == 0) { payable(msg.sender).transfer(address(this).balance); } }\nfunction play(uint256 amt) external payable { require(msg.value == 1 ether); if (uint256(keccak256(abi.encodePacked(block.prevrandao))) % 2 == 0) { payable(msg.sender).transfer(amt); } } }",
+		["3:medium"],
+	],
+	[
+		"the whole balance sent only when it is less than what the caller is owed",
+		"interface IERC20 { function transfer(address, uint256) external returns (bool); function balanceOf(address) external view returns (uint256); }\ncontract T { IERC20 t; mapping(address => uint256) stake; mapping(address => uint256) debt;\nfunction harvest() external { uint256 owed = stake[msg.sender] * 2 - debt[msg.sender]; debt[msg.sender] = stake[msg.sender] * 2; uint256 b = t.balanceOf(address(this)); if (owed > b) { t.transfer(msg.sender, b); } else { t.transfer(msg.sender, owed); } } }",
+		[],
+	],
+	[
+		"a payout to a stored address of an amount that it pays again, or that the caller picks, but not a sweep of the balance",
+		"contract T { address owner = msg.sender; uint256 collected; receive() external payable {}\nfunction payFees() external { payable(owner).transfer(collected); }\nfunction pay(uint256 a) external { payable(owner).transfer(a); }\nfunction sweep() external { payable(owner).transfer(address(this).balance); payable(owner).transfer(1); } }",
+		["2:low", "3:low"],
+	],
+	[
+		"a payout to an immutable address behind a lock that is set back",
+		"contract T { address immutable feeTo = msg.sender; uint256 pending; uint256 unlocked = 1; modifier lock() { require(unlocked == 1); unlocked = 0; _; unlocked = 1; }\nfunction skim() external lock { payable(feeTo).transfer(pending); } }",
+		["2:low"],
+	],
+	[
+		"a payout to a stored address that the function records",
+		"contract T { address owner = msg.sender; uint256 fees; uint256 released; receive() external payable {}\nfunction collect() external { uint256 f = fees; fees = 0; payable(owner).transfer(f); }\nfunction release() external { uint256 a = address(this).balance / 10; released += a; payable(owner).transfer(a); } }",
+		[],
+	],
 ])
 
 table("unbounded-storage-loop", [

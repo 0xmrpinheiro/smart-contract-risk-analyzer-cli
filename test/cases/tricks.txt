@@ -40,21 +40,21 @@ pragma solidity ^0.8.0;
 abstract contract Core { mapping(address => uint256) public bal; function _hook(address to, uint256 a) internal virtual; function _out(address to, uint256 a) internal { _hook(to, a); } }
 contract Quiet is Core { event Out(address, uint256); function _hook(address to, uint256 a) internal override { emit Out(to, a); } function exit0() external { uint256 a = bal[msg.sender]; _out(msg.sender, a); bal[msg.sender] = 0; } }
 
-=== P08 fee pays for everything | ac:claim | gap
+=== P08 fee pays for everything | ac:claim@medium
 pragma solidity ^0.8.0;
 interface IERC20 { function transfer(address,uint256) external returns(bool); }
 contract Bridge { IERC20 immutable token; uint256 public fee = 0.001 ether; mapping(bytes32 => bool) public done; constructor(IERC20 t) { token = t; } function claim(bytes32 id, address to, uint256 amt) external payable { require(msg.value == fee, "fee"); require(!done[id]); done[id] = true; require(token.transfer(to, amt)); } }
 
-=== P09 withdraw eth small fee | ac:withdrawAll | gap
+=== P09 withdraw eth small fee | ac:withdrawAll@medium
 pragma solidity ^0.8.0;
 contract V { mapping(address => uint256) public b; function dep() external payable { b[msg.sender] += msg.value; } function withdrawAll(address payable to) external payable { require(msg.value >= 100 wei, "fee"); to.transfer(address(this).balance); } }
 
-=== P10 reward zeroed amount free | ac:claim | gap
+=== P10 reward zeroed amount free | ac:claim@medium
 pragma solidity ^0.8.0;
 interface IERC20 { function transfer(address,uint256) external returns(bool); }
 contract R { IERC20 immutable t; mapping(address => uint256) public rewards; constructor(IERC20 x) { t = x; } function claim(address to, uint256 amount) external { require(rewards[msg.sender] > 0); rewards[msg.sender] = 0; require(t.transfer(to, amount)); } }
 
-=== P11 burn small take any | ac:redeem | gap
+=== P11 burn small take any | ac:redeem@medium
 pragma solidity ^0.8.0;
 interface IERC20 { function transfer(address,uint256) external returns(bool); function transferFrom(address,address,uint256) external returns(bool); }
 contract R { IERC20 immutable a; IERC20 immutable b; constructor(IERC20 x, IERC20 y) { a = x; b = y; } function redeem(uint256 burn, uint256 out, address to) external { require(a.transferFrom(msg.sender, address(this), burn)); require(b.transfer(to, out)); } }
@@ -261,11 +261,11 @@ contract Bridge { IERC20 immutable token; mapping(bytes32 => bool) public done; 
 pragma solidity ^0.8.0;
 contract V { function withdrawAll(address payable to) external { to.transfer(address(this).balance); } receive() external payable {} }
 
-=== K09b setter with fee | ac:setPrice | gap
+=== K09b setter with fee | ac:setPrice@medium
 pragma solidity ^0.8.0;
 contract V { uint256 public price; function setPrice(uint256 p) external payable { require(msg.value >= 1 wei, "fee"); price = p; } function buy() external payable { require(msg.value >= price); } }
 
-=== K09c counter spent | ac:withdrawAll | gap
+=== K09c counter spent | ac:withdrawAll@medium
 pragma solidity ^0.8.0;
 contract V { mapping(address => uint256) public claimsLeft; function reg() external { claimsLeft[msg.sender] = 3; } function withdrawAll(address payable to) external { claimsLeft[msg.sender]--; to.transfer(address(this).balance); } receive() external payable {} }
 

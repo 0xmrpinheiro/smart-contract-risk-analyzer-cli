@@ -241,7 +241,7 @@ describe("sarif report", () => {
 		const expected: Record<string, [line: number, text: string]> = {
 			"delegatecall-usage": [6, "target.delegatecall(data)"],
 			"external-call-before-state-update": [13, 'msg.sender.call{value: amount}("")'],
-			"missing-access-control": [12, "function setFee(uint256 newFee) external"],
+			"missing-access-control": [13, "function setFee(uint256 newFee) external"],
 			"selfdestruct-usage": [6, "selfdestruct(payable(msg.sender))"],
 			"tx-origin-auth": [12, "tx.origin"],
 			"unbounded-storage-loop": [13, "for (uint256 i = 0; i < members.length; i++)"],

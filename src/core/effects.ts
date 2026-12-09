@@ -42,6 +42,8 @@ export interface WriteEffect {
 export interface TransferEffect {
 	/** The caller pays in the branch that does this. */
 	isPaid?: boolean
+	/** Made only when a draw of block values comes out right, as a prize is. */
+	isWon?: boolean
 	recipient: Origin
 	source: Origin
 	amount?: Origin
@@ -69,6 +71,10 @@ export interface Effects {
 	selfdestruct: boolean
 	/** The caller's own balance, allowance, tokens or ether pays for the action. */
 	callerPays: boolean
+	/** What the caller pays: amounts it gives up, or what its ether is compared with. */
+	paidWith: Origin[]
+	/** A check makes the funds come back, as in a flash loan or a swap: that pays for everything. */
+	isRepaid: boolean
 	/** Something stored for the caller is used, or the caller is passed on. */
 	knowsCaller: boolean
 	/** The caller is passed to code that was not followed. */
@@ -139,6 +145,8 @@ function newEffects(): Effects {
 		calls: [],
 		selfdestruct: false,
 		callerPays: false,
+		paidWith: [],
+		isRepaid: false,
 		knowsCaller: false,
 		passesCaller: false,
 		unresolvedCalls: [],
@@ -174,10 +182,11 @@ function append(target: Effects, source: Effects, listed?: Listed): void {
 	}
 
 	add(target.writes, source.writes, ({ keys, isPaid, isNew }) => [...keys, isPaid, isNew])
-	add(target.transfers, source.transfers, ({ recipient, source: from, isPaid }) => [
+	add(target.transfers, source.transfers, ({ recipient, source: from, isPaid, isWon }) => [
 		recipient,
 		from,
 		isPaid,
+		isWon,
 	])
 	add(target.calls, source.calls, ({ target: called, isPaid }) => [called, isPaid])
 	add(target.unresolvedCalls, source.unresolvedCalls, () => [])
@@ -185,6 +194,8 @@ function append(target: Effects, source: Effects, listed?: Listed): void {
 	target.possiblyGuarded ||= source.possiblyGuarded
 	target.selfdestruct ||= source.selfdestruct
 	target.callerPays ||= source.callerPays
+	target.paidWith.push(...source.paidWith)
+	target.isRepaid ||= source.isRepaid
 	target.knowsCaller ||= source.knowsCaller
 	target.passesCaller ||= source.passesCaller
 }
@@ -654,8 +665,9 @@ class EffectWalker {
 		if (passes !== undefined) {
 			this.notePositive(condition, passes)
 		}
-		this.effects.callerPays ||=
-			passes !== undefined && requiresRepayment(condition, passes, this.scope)
+		const isRepaid = passes !== undefined && requiresRepayment(condition, passes, this.scope)
+		this.effects.callerPays ||= isRepaid
+		this.effects.isRepaid ||= isRepaid
 
 		// `modifier m() { if (msg.sender == owner) _; }`
 		if (this.fn.kind === "modifier") {
@@ -674,9 +686,16 @@ class EffectWalker {
 			return
 		}
 
-		const first = this.path(trueBody, whenTrue, condition)
+		const isWon = isDraw(condition, this.scope)
+		const first = this.path(trueBody, whenTrue, condition, {
+			isWon,
+			cap: capOf(condition, true, this.scope),
+		})
 		const second = falseBody
-			? this.path(falseBody, whenFalse)
+			? this.path(falseBody, whenFalse, undefined, {
+					isWon,
+					cap: capOf(condition, false, this.scope),
+				})
 			: { proof: whenFalse, stop: undefined, pays: false, isCovered: whenFalse.guarded }
 
 		// Someone who may skip the payment does not pay.
@@ -708,11 +727,15 @@ class EffectWalker {
 		}
 	}
 
-	/** Runs one side of an `if`. */
+	/**
+	 * Runs one side of an `if`. A side that a draw decides makes prizes, and a side where the
+	 * whole balance is below another amount pays at most that amount when it sends the balance.
+	 */
 	private path(
 		body: ASTNode,
 		known: Proof,
 		condition?: ASTNode,
+		{ isWon = false, cap }: { isWon?: boolean; cap?: Origin } = {},
 	): { proof: Proof; stop: Stop; pays: boolean; isCovered: boolean } {
 		const scope = this.scope.branch(known.callerNames)
 		const entry = new Map(scope.locals)
@@ -723,6 +746,12 @@ class EffectWalker {
 			walker.empty.add(name)
 		}
 		walker.statement(body)
+		for (const transfer of effects.transfers) {
+			transfer.isWon ||= isWon
+			if (cap && transfer.amount?.isWholeBalance) {
+				transfer.amount = cap
+			}
+		}
 		const proof = both(known, walker.collected ?? NO_PROOF)
 		const pays = effects.callerPays
 		const isCovered = pays || stop !== undefined || proof.guarded
@@ -805,7 +834,16 @@ class EffectWalker {
 				)
 				const truth = isRequired ? true : passes
 				const isTest = isRequired || use === "tested"
-				this.effects.callerPays ||= !isTest || (truth !== undefined && allowsPayment(parent, truth))
+				const pays = !isTest || (truth !== undefined && allowsPayment(parent, truth))
+				this.effects.callerPays ||= pays
+				// `require(msg.value == price * amount)` pays for what it is compared with.
+				const other =
+					isTest && parent?.type === "BinaryOperation"
+						? ((parent.left === node ? parent.right : parent.left) as ASTNode)
+						: undefined
+				if (pays) {
+					this.effects.paidWith.push(this.scope.originOf(other ?? node))
+				}
 			}
 
 			// A count for the caller, such as `calls[msg.sender]++`, decides nothing.
@@ -874,7 +912,14 @@ class EffectWalker {
 			// The caller's own record, found by hashing the caller. Taking from it, as
 			// `sstore(s, sub(v, a))` does, pays for what follows, as `b[msg.sender] -= a` would.
 			this.effects.knowsCaller = true
-			this.effects.callerPays ||= args[1].type === "AssemblyCall" && args[1].functionName === "sub"
+			const taken =
+				args[1].type === "AssemblyCall" && args[1].functionName === "sub"
+					? (args[1].arguments[1] as ASTNode | undefined)
+					: undefined
+			this.effects.callerPays ||= taken !== undefined
+			if (taken) {
+				this.effects.paidWith.push(this.originInAssembly(taken) ?? { kind: "unknown" })
+			}
 		}
 
 		const target = name === "call" ? toExpression(args[1]) : undefined
@@ -883,6 +928,7 @@ class EffectWalker {
 			// `call(gas(), to, callvalue(), ..)` passes on what the caller paid, as `msg.value` does.
 			if (sent?.functionName === "callvalue") {
 				this.effects.callerPays = true
+				this.effects.paidWith.push(this.originInAssembly(sent) ?? { kind: "unknown" })
 			}
 			if (sent) {
 				const amount: Origin | undefined =
@@ -993,7 +1039,11 @@ class EffectWalker {
 				const isAmount = ["-=", "--"].includes(operator) || Boolean(value?.origin.isDifference)
 				const name = `${slot.variable} ${slot.member ?? ""}`
 				const isOwed = operator === "+=" && DEBT_RE.test(name)
-				this.effects.callerPays ||= isOwed || (isDecrease && (isAmount || AMOUNT_RE.test(name)))
+				const pays = isOwed || (isDecrease && (isAmount || AMOUNT_RE.test(name)))
+				this.effects.callerPays ||= pays
+				if (pays && right) {
+					this.effects.paidWith.push(value.origin)
+				}
 			}
 		})
 	}
@@ -1030,7 +1080,9 @@ class EffectWalker {
 			if (args[0] && certain) {
 				this.notePositive(args[0], true)
 				this.apply(readGuard(args[0], true, this.scope))
-				this.effects.callerPays ||= requiresRepayment(args[0], true, this.scope)
+				const isRepaid = requiresRepayment(args[0], true, this.scope)
+				this.effects.callerPays ||= isRepaid
+				this.effects.isRepaid ||= isRepaid
 			}
 			return
 		}
@@ -1062,6 +1114,7 @@ class EffectWalker {
 		// `receipt.burn(msg.sender, shares)`
 		if (PAYING_CALL_RE.test(name) && origins[0]?.kind === "caller") {
 			this.effects.callerPays = true
+			this.effects.paidWith.push(...origins.slice(1))
 		}
 
 		const owner = args[0] && unwrapParens(args[0])
@@ -1233,6 +1286,9 @@ class EffectWalker {
 
 		if (/transferFrom/.test(text) && second) {
 			this.effects.callerPays ||= first.kind === "caller"
+			if (first.kind === "caller" && third) {
+				this.effects.paidWith.push(third)
+			}
 			this.effects.transfers.push({ recipient: second, source: first, amount: third })
 		} else if (/transfer|mint|approve/i.test(text) && first) {
 			this.effects.transfers.push({ recipient: first, source: { kind: "self" }, amount: second })
@@ -1303,6 +1359,9 @@ class EffectWalker {
 
 		if (["transferFrom", "safeTransferFrom"].includes(name) && moved.length >= 3) {
 			this.effects.callerPays ||= moved[0].kind === "caller"
+			if (moved[0].kind === "caller") {
+				this.effects.paidWith.push(moved[2])
+			}
 			return pay(moved[1], moved[2], moved[0])
 		}
 
@@ -1535,4 +1594,64 @@ function alwaysReverts(node: FunctionCall, scope: Scope, depth: number): boolean
 
 	const body = depth < 3 ? scope.resolve(node)?.target.fn.node.body : undefined
 	return body ? findStop(body, scope, depth + 1) === "revert" : /^_*revert/i.test(name)
+}
+
+const HASH_CALL_RE = /^(keccak256|sha256|sha3|ripemd160)$/
+const BLOCK_ENTROPY = ["timestamp", "number", "difficulty", "prevrandao", "coinbase", "gaslimit"]
+
+/**
+ * A test that block values decide by chance, such as `block.timestamp % 15 == 0` or a hash of
+ * `block.prevrandao`: a draw. A plain time test, such as `block.timestamp > end`, is not one.
+ */
+function isDraw(condition: ASTNode, scope: Scope): boolean {
+	let mixes = false
+	let usesBlock = false
+	const visit = (root: unknown, inner: Scope, depth: number): void => {
+		walkAst(root, ({ node }) => {
+			mixes ||=
+				(node.type === "BinaryOperation" && node.operator === "%") ||
+				(node.type === "FunctionCall" && HASH_CALL_RE.test(getCallName(node) ?? ""))
+			usesBlock ||=
+				(node.type === "Identifier" && node.name === "now") ||
+				(node.type === "MemberAccess" &&
+					isAstNode(node.expression) &&
+					node.expression.type === "Identifier" &&
+					node.expression.name === "block" &&
+					BLOCK_ENTROPY.includes(node.memberName)) ||
+				(node.type === "FunctionCall" && getCallName(node) === "blockhash")
+			// `uint r = block.timestamp % 15; if (r == 0)`
+			const local = node.type === "Identifier" ? inner.locals.get(node.name) : undefined
+			if (local?.initial && depth < 3) {
+				visit(local.initial, local.from ?? inner, depth + 1)
+			}
+		})
+	}
+	visit(condition, scope, 0)
+	return mixes && usesBlock
+}
+
+/**
+ * The amount that keeps the whole balance below it where `condition` has the given truth, as
+ * `amount` does on the first side of `if (amount > balance) send(balance); else send(amount);`.
+ */
+function capOf(condition: ASTNode, truth: boolean, scope: Scope): Origin | undefined {
+	const node = unwrapParens(condition)
+	if (node.type !== "BinaryOperation") {
+		return undefined
+	}
+	const flipped: Record<string, string> = { "<": ">=", "<=": ">", ">": "<=", ">=": "<" }
+	const operator = truth ? node.operator : flipped[node.operator]
+	const [larger, smaller] =
+		operator === ">=" || operator === ">"
+			? [node.left, node.right]
+			: operator === "<=" || operator === "<"
+				? [node.right, node.left]
+				: []
+	if (!larger || !smaller) {
+		return undefined
+	}
+	const bound = scope.originOf(larger as ASTNode)
+	return scope.originOf(smaller as ASTNode).isWholeBalance && !bound.isWholeBalance
+		? bound
+		: undefined
 }
