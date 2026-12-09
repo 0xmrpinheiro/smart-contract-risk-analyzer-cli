@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "tool": "smart-contract-risk-analyzer",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "target": "test/fixtures/plain-project",
   "projectType": "plain",
   "projectRoot": "test/fixtures/plain-project",
