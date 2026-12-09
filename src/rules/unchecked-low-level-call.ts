@@ -19,12 +19,13 @@ export const uncheckedLowLevelCallRule: RuleDefinition = {
 			"A low-level `call`, `delegatecall`, `staticcall` or `send` whose result is thrown away.",
 			"A result whose success value is skipped, as in `(, bytes memory data) = target.call(...)`.",
 			"A success value stored in a local variable that is never read, or that is replaced before it is read.",
+			"In inline assembly, `pop(call(..))` and a `let ok := call(..)` whose `ok` is never read, also for `delegatecall`, `staticcall` and `callcode`.",
 		],
 		ignores: [
 			"Results that are read, for example in `require(ok)`, an `if`, or a `return`.",
 			"`transfer`, which reverts by itself, and `send` or `transfer` functions of other contracts.",
 			"Results stored into a struct field, a mapping or another place that the rule does not follow.",
-			"Ignored call results inside inline assembly are mostly missed.",
+			"In inline assembly, calls to a fixed address such as a precompile, and results stored in a named return value.",
 		],
 	},
 	run(context) {
@@ -35,7 +36,9 @@ export const uncheckedLowLevelCallRule: RuleDefinition = {
 				const call = getLowLevelCall(node)
 				// `mailbox.send(x)` on a contract is not the built-in send.
 				const isOwnSend = call?.kind === "send" && isContractValue(target, call.target)
-				const problem = call && !isOwnSend && describeProblem(target, node, ancestors)
+				const problem = call
+					? !isOwnSend && describeProblem(target, node, ancestors)
+					: describeAssemblyProblem(target, node, ancestors)
 
 				if (problem) {
 					findings.push(
@@ -83,6 +86,47 @@ function describeProblem(
 	}
 
 	return undefined
+}
+
+const ASSEMBLY_CALLS = new Set(["call", "callcode", "delegatecall", "staticcall"])
+const LOOP_RE = /^(For|While|DoWhile)Statement$|^AssemblyFor$/
+
+/** `pop(call(..))`, or `let ok := call(..)` where ok is never read. */
+function describeAssemblyProblem(
+	target: FunctionTarget,
+	call: ASTNode,
+	ancestors: readonly ASTNode[],
+): string | undefined {
+	if (call.type !== "AssemblyCall" || !ASSEMBLY_CALLS.has(call.functionName)) {
+		return undefined
+	}
+
+	// A precompile at a fixed address, such as the one that copies memory.
+	const address = call.arguments[1] as ASTNode | undefined
+	if (address?.type === "DecimalNumber" || address?.type === "HexNumber") {
+		return undefined
+	}
+
+	const parent = ancestors.at(-1)
+	if (parent?.type === "AssemblyCall" && parent.functionName === "pop") {
+		return "ignores the result of a low-level call."
+	}
+
+	const isStored =
+		(parent?.type === "AssemblyLocalDefinition" || parent?.type === "AssemblyAssignment") &&
+		parent.expression === call &&
+		parent.names.length === 1
+	if (!isStored) {
+		return undefined
+	}
+
+	const name = (parent.names[0] as ASTNode & { name: string }).name
+	// Not a named return value or a stored variable: nothing reads those later in this function.
+	const isLocal = parent.type === "AssemblyLocalDefinition" || target.fn.locals.has(name)
+	const isInLoop = ancestors.some((node) => LOOP_RE.test(node.type))
+	return isLocal && !isRead(target.fn.node.body, name, isInLoop ? undefined : parent)
+		? `stores the result of a low-level call in ${name} but never checks it.`
+		: undefined
 }
 
 function describeFirstResult(
@@ -213,8 +257,12 @@ function isRead(root: unknown, name: string, after?: ASTNode): boolean {
 		const isName =
 			(node.type === "Identifier" && node.name === name) ||
 			(node.type === "AssemblyCall" && node.functionName === name)
+		// `ok` in `let ok := ..` and `ok := ..` is written, not read.
+		const isAssemblyTarget =
+			(parent?.type === "AssemblyLocalDefinition" || parent?.type === "AssemblyAssignment") &&
+			(parent.names as ASTNode[]).includes(node)
 
-		if (!counts || !isName || parent?.type === "ExpressionStatement") {
+		if (!counts || !isName || parent?.type === "ExpressionStatement" || isAssemblyTarget) {
 			return
 		}
 

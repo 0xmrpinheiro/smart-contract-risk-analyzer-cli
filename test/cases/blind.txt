@@ -261,7 +261,7 @@ contract King { address public king; uint public price; function bid() payable {
 pragma solidity ^0.8.0;
 contract U3 { address immutable sink; event Fwd(uint256); constructor(address s) { sink = s; } function forward() external payable { (bool ok, ) = sink.call{value: msg.value}(""); emit Fwd(msg.value); } }
 
-=== B63 | unc:pay | gap
+=== B63 | unc:pay@high
 pragma solidity ^0.8.0;
 contract U4 { mapping(address => uint256) public c; function add() external payable { c[msg.sender] += msg.value; } function pay() external { uint256 a = c[msg.sender]; c[msg.sender] = 0; assembly { pop(call(gas(), caller(), a, 0, 0, 0, 0)) } } }
 

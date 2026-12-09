@@ -512,6 +512,16 @@ table("unchecked-low-level-call", [
 		`contract T { function f(address a) external {\n(bool ok, ) = a.call("");\n(ok, ) = a.call(""); require(ok); } }`,
 		["2"],
 	],
+	[
+		"results thrown away or never read in assembly",
+		"contract T { function f(address a) external { bool s; assembly {\npop(call(gas(), a, 0, 0, 0, 0, 0))\nlet ok := delegatecall(gas(), a, 0, 0, 0, 0)\ns := call(gas(), a, 0, 0, 0, 0, 0) } } }",
+		["2", "3", "4"],
+	],
+	[
+		"results read in assembly or later, a precompile, and a named return",
+		"contract T { function f(address a) external returns (bool r) { bool s; assembly { let ok := call(gas(), a, 0, 0, 0, 0, 0) if iszero(ok) { revert(0, 0) } pop(staticcall(gas(), 4, 0, 32, 0, 32)) s := call(gas(), a, 0, 0, 0, 0, 0) r := call(gas(), a, 0, 0, 0, 0, 0) } require(s); } }",
+		[],
+	],
 ])
 
 table("unbounded-storage-loop", [

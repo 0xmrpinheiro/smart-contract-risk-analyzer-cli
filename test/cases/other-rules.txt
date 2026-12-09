@@ -150,7 +150,7 @@ library Address { function functionCall(address t,bytes memory d) internal retur
 pragma solidity ^0.8.0;
 interface IERC777 { function send(address,uint256,bytes calldata) external; } interface IBox { function send(uint256 x) external; } contract C { IBox box; IBox[] boxes; mapping(uint=>IBox) m; struct S { IBox b; } S s; function f(IERC777 t) external { t.send(msg.sender,1,""); box.send(1); } function g() external { boxes[0].send(1); } function h() external { m[1].send(2); } function i() external { s.b.send(2); } function j() external { getBox().send(1); } function getBox() internal view returns(IBox){ return box; } }
 
-=== un06 assembly call unchecked | unc:f ac:f | gap
+=== un06 assembly call unchecked | ac:f@medium unc:f@high
 pragma solidity ^0.8.0;
 contract U { function f(address t) external { assembly { pop(call(gas(),t,0,0,0,0,0)) } } }
 
