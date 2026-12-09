@@ -509,6 +509,11 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["2:low"],
 	],
 	[
+		"a batch whose values have to add up to what the caller pays",
+		"contract T { struct R { address to; uint256 value; }\nfunction batch(R[] calldata rs) external payable { uint256 total; for (uint256 i; i < rs.length; ++i) { total += rs[i].value; payable(rs[i].to).transfer(rs[i].value); } require(total == msg.value); } }",
+		[],
+	],
+	[
 		"a payout to a stored address that the function records",
 		"contract T { address owner = msg.sender; uint256 fees; uint256 released; receive() external payable {}\nfunction collect() external { uint256 f = fees; fees = 0; payable(owner).transfer(f); }\nfunction release() external { uint256 a = address(this).balance / 10; released += a; payable(owner).transfer(a); } }",
 		[],

@@ -11,7 +11,7 @@ import {
 	readGuard,
 	requiresRepayment,
 } from "./guards"
-import { type Binding, type Origin, Scope, isAccount } from "./scope"
+import { type Binding, type Origin, Scope, idsOf, isAccount } from "./scope"
 import {
 	ASSIGNMENT_OPERATORS,
 	getCallName,
@@ -999,7 +999,11 @@ class EffectWalker {
 					if (operator === "=") {
 						this.scope.assign(target.name, value.origin, value.node)
 					} else if (local.origin.kind !== "param") {
-						this.scope.assign(target.name, { kind: "unknown" })
+						// `total += values[i]` is still made of what it adds up.
+						this.scope.assign(target.name, {
+							kind: "unknown",
+							madeOf: idsOf([local.origin, value.origin]),
+						})
 					}
 					return
 				}

@@ -32,9 +32,10 @@ is a git tag with a GitHub release. From 0.1.1, each version is also on npm as
 - `missing-access-control` compares what the caller pays with what the caller gets (#15). A
   payment covers only an amount that is made of it, so paying 1 wei for the whole balance, a
   fee followed by an amount the caller picks, and a fee that lets the payer pick a setting
-  such as `price` are reported. A prize that a draw of block values decides stays covered, and
-  sending the whole balance only when it is less than an amount owed counts as sending that
-  amount, as MasterChef's `safeSushiTransfer` does.
+  such as `price` are reported. A batch whose values have to add up to `msg.value` stays
+  covered, as in OpenZeppelin's `ERC2771Forwarder.executeBatch`, and so does a prize that a
+  draw of block values decides. Sending the whole balance only when it is less than an amount
+  owed counts as sending that amount, as MasterChef's `safeSushiTransfer` does.
 - `missing-access-control` reports, as a low finding, a payout to a stored address that anyone
   can start and send again (#15): an amount that the caller picks, or one worked out from
   stored values that the function does not update, such as fees that are never zeroed.
