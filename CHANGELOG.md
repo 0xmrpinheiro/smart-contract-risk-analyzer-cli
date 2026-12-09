@@ -20,6 +20,15 @@ is a git tag with a GitHub release. From 0.1.1, each version is also on npm as
   `_msgSender()` that reads the sender from the calldata, and the facets of a diamond. A
   payout of the caller's own record and a check inside a loop before a `break` are no longer
   reported.
+- `missing-access-control` recognises more access checks (#14): one of several results of a
+  helper such as `canCall`, a named role check that lets anyone in for a public role, an
+  operation that the caller scheduled or that a timelock has ready, an account that agrees
+  through a callback that is told who calls (an ERC-3156 flash loan), an allowance kept in a
+  transient slot or worked out by `allowance()`, a check passed to a helper that only joins
+  what it is given (MakerDAO's `either`), a loop that an earlier check makes run, and a swap
+  that keeps the contract's balances above its stored reserves. Checks are followed through
+  eight helpers instead of six. The 11 findings in OpenZeppelin that were labelled wrong are
+  no longer reported.
 
 ## 0.1.1 - 2026-12-05
 

@@ -1164,7 +1164,7 @@ contract StakingRewards {
     function notify(uint256 amt) external update(address(0)) { require(msg.sender == dist); rate = amt / 7 days; updated = block.timestamp; finishAt = block.timestamp + 7 days; }
 }
 
-=== C11 |  | gap
+=== C11 |
 pragma solidity ^0.8.20;
 interface IERC20 { function transfer(address, uint256) external returns (bool); function balanceOf(address) external view returns (uint256); }
 contract Pair {

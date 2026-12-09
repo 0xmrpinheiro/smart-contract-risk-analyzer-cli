@@ -6,78 +6,6 @@
 	"sampleSeed": "scra-precision-v1",
 	"findings": [
 		{
-			"rule": "missing-access-control",
-			"path": "contracts/access/manager/AccessManager.sol",
-			"contract": "AccessManager",
-			"function": "grantRole",
-			"ordinal": 1,
-			"line": 239,
-			"severity": "medium",
-			"message": "Function AccessManager.grantRole changes members, and no access check was found.",
-			"label": "wrong",
-			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
-		},
-		{
-			"rule": "missing-access-control",
-			"path": "contracts/access/manager/AccessManager.sol",
-			"contract": "AccessManager",
-			"function": "revokeRole",
-			"ordinal": 1,
-			"line": 244,
-			"severity": "medium",
-			"message": "Function AccessManager.revokeRole changes members for any address, and no access check was found.",
-			"label": "wrong",
-			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
-		},
-		{
-			"rule": "missing-access-control",
-			"path": "contracts/access/manager/AccessManager.sol",
-			"contract": "AccessManager",
-			"function": "setRoleAdmin",
-			"ordinal": 1,
-			"line": 257,
-			"severity": "medium",
-			"message": "Function AccessManager.setRoleAdmin changes admin, and no access check was found.",
-			"label": "wrong",
-			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
-		},
-		{
-			"rule": "missing-access-control",
-			"path": "contracts/access/manager/AccessManager.sol",
-			"contract": "AccessManager",
-			"function": "setRoleGuardian",
-			"ordinal": 1,
-			"line": 262,
-			"severity": "medium",
-			"message": "Function AccessManager.setRoleGuardian changes guardian, and no access check was found.",
-			"label": "wrong",
-			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
-		},
-		{
-			"rule": "missing-access-control",
-			"path": "contracts/access/manager/AccessManager.sol",
-			"contract": "AccessManager",
-			"function": "setTargetFunctionRole",
-			"ordinal": 1,
-			"line": 380,
-			"severity": "medium",
-			"message": "Function AccessManager.setTargetFunctionRole changes allowedRoles, and no access check was found.",
-			"label": "wrong",
-			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
-		},
-		{
-			"rule": "missing-access-control",
-			"path": "contracts/access/manager/AccessManager.sol",
-			"contract": "AccessManager",
-			"function": "setTargetClosed",
-			"ordinal": 1,
-			"line": 424,
-			"severity": "medium",
-			"message": "Function AccessManager.setTargetClosed changes closed for any address, and no access check was found.",
-			"label": "wrong",
-			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call."
-		},
-		{
 			"rule": "external-call-before-state-update",
 			"path": "contracts/access/manager/AccessManager.sol",
 			"contract": "AccessManager",
@@ -126,18 +54,6 @@
 			"reason": "Pops the governance call queue until it finds the expected call and reverts when the queue is empty; the queue only holds calls of the executing proposal."
 		},
 		{
-			"rule": "missing-access-control",
-			"path": "contracts/governance/Governor.sol",
-			"contract": "Governor",
-			"function": "execute",
-			"ordinal": 1,
-			"line": 395,
-			"severity": "medium",
-			"message": "Function Governor.execute (inherited by GovernorPreventLateQuorum) makes a low-level call to an address that is not fixed, and no access check was found.",
-			"label": "wrong",
-			"reason": "Targets, values and calldata are hashed into proposalId and _validateStateBitmap requires that proposal to have passed (and be queued if needed); the check was not recognised."
-		},
-		{
 			"rule": "external-call-before-state-update",
 			"path": "contracts/governance/Governor.sol",
 			"contract": "Governor",
@@ -150,18 +66,6 @@
 			"reason": "The proposal is marked executed before the calls; the write after them only clears the governance call queue."
 		},
 		{
-			"rule": "missing-access-control",
-			"path": "contracts/governance/TimelockController.sol",
-			"contract": "TimelockController",
-			"function": "execute",
-			"ordinal": 1,
-			"line": 356,
-			"severity": "medium",
-			"message": "Function TimelockController.execute makes a low-level call to an address that is not fixed, and no access check was found.",
-			"label": "wrong",
-			"reason": "Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready."
-		},
-		{
 			"rule": "external-call-before-state-update",
 			"path": "contracts/governance/TimelockController.sol",
 			"contract": "TimelockController",
@@ -172,18 +76,6 @@
 			"message": "Function TimelockController.execute makes a low-level call before it updates stored state.",
 			"label": "intentional",
 			"reason": "_afterCall marks the operation done after the call and first re-checks it is ready, so a re-entered second run reverts."
-		},
-		{
-			"rule": "missing-access-control",
-			"path": "contracts/governance/TimelockController.sol",
-			"contract": "TimelockController",
-			"function": "executeBatch",
-			"ordinal": 1,
-			"line": 383,
-			"severity": "medium",
-			"message": "Function TimelockController.executeBatch makes a low-level call to an address that is not fixed, and no access check was found.",
-			"label": "wrong",
-			"reason": "Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready."
 		},
 		{
 			"rule": "external-call-before-state-update",
@@ -220,30 +112,6 @@
 			"message": "Function UUPSUpgradeable.upgradeToAndCall (inherited by UUPSUpgradeableMock) changes value, and no access check was found.",
 			"label": "intentional",
 			"reason": "Reported only through UUPSUpgradeableMock (excluded mocks folder), whose empty _authorizeUpgrade is a test mock; the library leaves the check to the inheriting contract."
-		},
-		{
-			"rule": "missing-access-control",
-			"path": "contracts/token/ERC20/ERC20.sol",
-			"contract": "ERC20",
-			"function": "transferFrom",
-			"ordinal": 1,
-			"line": 142,
-			"severity": "medium",
-			"message": "Function ERC20.transferFrom (inherited by ERC20TemporaryApproval) changes _balances for any address, and no access check was found.",
-			"label": "wrong",
-			"reason": "_spendAllowance still requires an allowance; ERC20TemporaryApproval only adds a transient allowance that the owner set, which the tool does not read."
-		},
-		{
-			"rule": "missing-access-control",
-			"path": "contracts/token/ERC20/extensions/ERC20FlashMint.sol",
-			"contract": "ERC20FlashMint",
-			"function": "flashLoan",
-			"ordinal": 1,
-			"line": 105,
-			"severity": "medium",
-			"message": "Function ERC20FlashMint.flashLoan changes _balances for any address, and no access check was found.",
-			"label": "wrong",
-			"reason": "The receiver must return the ERC-3156 magic value and approve repayment; _spendAllowance on the receiver then burns the loan plus fee."
 		},
 		{
 			"rule": "unchecked-low-level-call",
@@ -378,6 +246,149 @@
 			"label": "wrong",
 			"reason": "Each iteration first burns the wrapped token with _update(address(0), tokenId, _msgSender()), which reverts unless the caller owns it or is approved.",
 			"resolvedBy": "rule change before the freeze: a caller-not-zero test no longer hides a caller check, and a check in a loop body covers that body"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/access/manager/AccessManager.sol",
+			"contract": "AccessManager",
+			"function": "grantRole",
+			"ordinal": 1,
+			"line": 239,
+			"severity": "medium",
+			"message": "Function AccessManager.grantRole changes members, and no access check was found.",
+			"label": "wrong",
+			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call.",
+			"resolvedBy": "rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/access/manager/AccessManager.sol",
+			"contract": "AccessManager",
+			"function": "revokeRole",
+			"ordinal": 1,
+			"line": 244,
+			"severity": "medium",
+			"message": "Function AccessManager.revokeRole changes members for any address, and no access check was found.",
+			"label": "wrong",
+			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call.",
+			"resolvedBy": "rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/access/manager/AccessManager.sol",
+			"contract": "AccessManager",
+			"function": "setRoleAdmin",
+			"ordinal": 1,
+			"line": 257,
+			"severity": "medium",
+			"message": "Function AccessManager.setRoleAdmin changes admin, and no access check was found.",
+			"label": "wrong",
+			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call.",
+			"resolvedBy": "rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/access/manager/AccessManager.sol",
+			"contract": "AccessManager",
+			"function": "setRoleGuardian",
+			"ordinal": 1,
+			"line": 262,
+			"severity": "medium",
+			"message": "Function AccessManager.setRoleGuardian changes guardian, and no access check was found.",
+			"label": "wrong",
+			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call.",
+			"resolvedBy": "rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/access/manager/AccessManager.sol",
+			"contract": "AccessManager",
+			"function": "setTargetFunctionRole",
+			"ordinal": 1,
+			"line": 380,
+			"severity": "medium",
+			"message": "Function AccessManager.setTargetFunctionRole changes allowedRoles, and no access check was found.",
+			"label": "wrong",
+			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call.",
+			"resolvedBy": "rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/access/manager/AccessManager.sol",
+			"contract": "AccessManager",
+			"function": "setTargetClosed",
+			"ordinal": 1,
+			"line": 424,
+			"severity": "medium",
+			"message": "Function AccessManager.setTargetClosed changes closed for any address, and no access check was found.",
+			"label": "wrong",
+			"reason": "Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call.",
+			"resolvedBy": "rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/governance/Governor.sol",
+			"contract": "Governor",
+			"function": "execute",
+			"ordinal": 1,
+			"line": 395,
+			"severity": "medium",
+			"message": "Function Governor.execute (inherited by GovernorPreventLateQuorum) makes a low-level call to an address that is not fixed, and no access check was found.",
+			"label": "wrong",
+			"reason": "Targets, values and calldata are hashed into proposalId and _validateStateBitmap requires that proposal to have passed (and be queued if needed); the check was not recognised.",
+			"resolvedBy": "rule change for #14: the state of an id that helpers read, such as a proposal that succeeded or is queued, approves the values hashed into that id"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/governance/TimelockController.sol",
+			"contract": "TimelockController",
+			"function": "execute",
+			"ordinal": 1,
+			"line": 356,
+			"severity": "medium",
+			"message": "Function TimelockController.execute makes a low-level call to an address that is not fixed, and no access check was found.",
+			"label": "wrong",
+			"reason": "Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready.",
+			"resolvedBy": "rule change for #14: isOperationReady(id), read through getOperationState, approves the values hashed into id"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/governance/TimelockController.sol",
+			"contract": "TimelockController",
+			"function": "executeBatch",
+			"ordinal": 1,
+			"line": 383,
+			"severity": "medium",
+			"message": "Function TimelockController.executeBatch makes a low-level call to an address that is not fixed, and no access check was found.",
+			"label": "wrong",
+			"reason": "Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready.",
+			"resolvedBy": "rule change for #14: isOperationReady(id), read through getOperationState, approves the values hashed into id"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/token/ERC20/ERC20.sol",
+			"contract": "ERC20",
+			"function": "transferFrom",
+			"ordinal": 1,
+			"line": 142,
+			"severity": "medium",
+			"message": "Function ERC20.transferFrom (inherited by ERC20TemporaryApproval) changes _balances for any address, and no access check was found.",
+			"label": "wrong",
+			"reason": "_spendAllowance still requires an allowance; ERC20TemporaryApproval only adds a transient allowance that the owner set, which the tool does not read.",
+			"resolvedBy": "rule change for #14: an allowance kept in a transient slot, as in ERC20TemporaryApproval, or worked out by allowance(), is read"
+		},
+		{
+			"rule": "missing-access-control",
+			"path": "contracts/token/ERC20/extensions/ERC20FlashMint.sol",
+			"contract": "ERC20FlashMint",
+			"function": "flashLoan",
+			"ordinal": 1,
+			"line": 105,
+			"severity": "medium",
+			"message": "Function ERC20FlashMint.flashLoan changes _balances for any address, and no access check was found.",
+			"label": "wrong",
+			"reason": "The receiver must return the ERC-3156 magic value and approve repayment; _spendAllowance on the receiver then burns the loan plus fee.",
+			"resolvedBy": "rule change for #14: a receiver that its onFlashLoan callback, told who calls, must answer with a fixed value agrees for the caller"
 		}
 	]
 }

@@ -369,6 +369,66 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["4:medium"],
 	],
 	[
+		"one of the results of a helper that returns several",
+		"contract T { mapping(address => bool) adm; mapping(address => uint256) lvl; uint256 fee;\nfunction _get(address w) private view returns (bool, uint256) { return (adm[w], lvl[w]); }\nfunction f(uint256 x) external { (bool a, ) = _get(msg.sender); require(a); fee = x; }\nfunction g(uint256 x, address w) external { (bool a, ) = _get(w); require(a); fee = x; } }",
+		["4:medium"],
+	],
+	[
+		"a role check that lets anyone in for a role made public, and a named check that checks nothing",
+		"contract T { uint64 constant PUBLIC_ROLE = type(uint64).max; mapping(uint64 => mapping(address => uint48)) since; mapping(uint64 => uint64) required; uint256 fee; bool open;\nfunction hasRole(uint64 role, address account) public view returns (bool, uint32) { if (role == PUBLIC_ROLE) { return (true, 0); } return (since[role][account] != 0, 0); }\nfunction f(uint256 x) external { (bool ok, ) = hasRole(required[1], msg.sender); require(ok); fee = x; }\nfunction _onlyAuth(address a) internal view returns (bool) { if (a == address(0)) { return false; } return open; }\nfunction g(uint256 x) external { require(_onlyAuth(msg.sender)); fee = x; } }",
+		["5:medium"],
+	],
+	[
+		"a check eight helpers deep",
+		"contract T { address owner; uint256 fee; function a1() internal view returns (bool) { return a2(); } function a2() internal view returns (bool) { return a3(); } function a3() internal view returns (bool) { return a4(); } function a4() internal view returns (bool) { return a5(); } function a5() internal view returns (bool) { return a6(); } function a6() internal view returns (bool) { return a7(); } function a7() internal view returns (bool) { return a8(); } function a8() internal view returns (bool) { return msg.sender == owner; }\nfunction f(uint256 x) external { require(a1()); fee = x; }\nfunction g(uint256 x) external { require(a2() || x > 0); fee = x; } }",
+		["3:medium"],
+	],
+	[
+		"a swap that keeps the balances of the contract above its stored reserves",
+		"interface IERC20 { function transfer(address, uint256) external returns (bool); function balanceOf(address) external view returns (uint256); }\ncontract T { IERC20 a; IERC20 b; uint256 ra; uint256 rb;\nfunction swap(uint256 oa, address to) external { require(a.transfer(to, oa)); uint256 x = a.balanceOf(address(this)); uint256 y = b.balanceOf(address(this)); require(x * y >= ra * rb); ra = x; rb = y; }\nfunction swap2(uint256 oa, uint256 extra, address to) external { require(a.transfer(to, oa)); uint256 x = a.balanceOf(address(this)); uint256 y = b.balanceOf(address(this)); require((x + extra) * y >= ra * rb); ra = x; rb = y; } }",
+		["4:medium"],
+	],
+	[
+		"a check in a loop that an earlier check makes run",
+		"contract T { mapping(address => bool) isSigner; uint256 threshold; uint256 fee;\nfunction f(uint256 x, uint8[] calldata v, bytes32[] calldata r, bytes32[] calldata s) external { require(v.length >= threshold); bytes32 h = keccak256(abi.encode(x)); for (uint256 i; i < v.length; i++) { require(isSigner[ecrecover(h, v[i], r[i], s[i])]); } fee = x; }\nfunction g(uint256 x, uint8[] calldata v, bytes32[] calldata r, bytes32[] calldata s) external { if (v.length < threshold) { revert(); } bytes32 h = keccak256(abi.encode(x)); for (uint256 i = 0; i < v.length; i++) { require(isSigner[ecrecover(h, v[i], r[i], s[i])]); } fee = x; }\nfunction k(uint256 x, uint8[] calldata v, bytes32[] calldata r, bytes32[] calldata s) external { require(v.length >= 0); bytes32 h = keccak256(abi.encode(x)); for (uint256 i; i < v.length; i++) { require(isSigner[ecrecover(h, v[i], r[i], s[i])]); } fee = x; } }",
+		["4:low"],
+	],
+	[
+		"a check passed to a helper that only joins what it is given",
+		"contract T { mapping(address => mapping(address => uint256)) can; mapping(address => uint256) dai;\nfunction either(bool x, bool y) internal pure returns (bool z) { assembly { z := or(x, y) } }\nfunction wish(address bit, address usr) internal view returns (bool) { return either(bit == usr, can[bit][usr] == 1); }\nfunction move(address src, address dst, uint256 rad) external { require(wish(src, msg.sender)); dai[src] -= rad; dai[dst] += rad; }\nfunction move2(address src, address dst, uint256 rad) external { require(either(src == dst, can[src][dst] == 1)); dai[src] -= rad; dai[dst] += rad; } }",
+		["5:medium"],
+	],
+	[
+		"an allowance of the caller kept in a transient slot that SlotDerivation derives",
+		"library SlotDerivation { function deriveMapping(bytes32 slot, address key) internal pure returns (bytes32 r) { assembly { mstore(0, key) mstore(32, slot) r := keccak256(0, 64) } } }\nlibrary TransientSlot { type Uint256Slot is bytes32; function asUint256(bytes32 s) internal pure returns (Uint256Slot) { return Uint256Slot.wrap(s); } function tload(Uint256Slot s) internal view returns (uint256 v) { assembly { v := tload(s) } } }\ncontract T { using SlotDerivation for bytes32; using TransientSlot for bytes32; using TransientSlot for TransientSlot.Uint256Slot; bytes32 constant SLOT = bytes32(uint256(1)); mapping(address => uint256) bal; mapping(address => mapping(address => uint256)) allowed;\nfunction _temp(address o, address s) private view returns (uint256) { return SLOT.deriveMapping(o).deriveMapping(s).asUint256().tload(); }\nfunction f(address from, uint256 v) external { if (_temp(from, msg.sender) != type(uint256).max) { allowed[from][msg.sender] -= v; } bal[from] -= v; bal[msg.sender] += v; }\nfunction g(address from, uint256 v) external { if (_temp(from, from) != type(uint256).max) { allowed[from][msg.sender] -= v; } bal[from] -= v; bal[msg.sender] += v; } }",
+		["6:medium"],
+	],
+	[
+		"an allowance of the caller that is worked out in a way not read here",
+		"contract T { mapping(address => uint256) bal; mapping(address => mapping(address => uint256)) allowed;\nfunction allowance(address o, address s) public view returns (uint256) { uint256 a = allowed[o][s]; return a > 1e30 ? type(uint256).max : a; }\nfunction f(address from, uint256 v) external { if (allowance(from, msg.sender) != type(uint256).max) { allowed[from][msg.sender] -= v; } bal[from] -= v; bal[msg.sender] += v; }\nfunction g(address from, uint256 v) external { if (allowance(from, address(this)) != type(uint256).max) { allowed[from][msg.sender] -= v; } bal[from] -= v; bal[msg.sender] += v; } }",
+		["4:medium"],
+	],
+	[
+		"a callback that is told who calls and has to give a fixed answer",
+		'contract T { bytes32 constant RETURN_VALUE = keccak256("ERC3156FlashBorrower.onFlashLoan"); mapping(address => uint256) balanceOf;\nfunction flashLoan(IBorrower r, uint256 v) external { balanceOf[address(r)] += v; if (r.onFlashLoan(msg.sender, v) != RETURN_VALUE) { revert(); } balanceOf[address(r)] -= v + 1; }\nfunction untold(IBorrower r, uint256 v) external { balanceOf[address(r)] += v; if (r.onFlashLoan(address(this), v) != RETURN_VALUE) { revert(); } balanceOf[address(r)] -= v + 1; } }\ninterface IBorrower { function onFlashLoan(address, uint256) external returns (bytes32); }',
+		["3:medium"],
+	],
+	[
+		"an operation that is ready, read through a helper that returns its state",
+		"contract T { enum State { Unset, Ready } mapping(bytes32 => uint256) private _timestamps;\nfunction _state(bytes32 id) internal view returns (State) { uint256 t = _timestamps[id]; if (t == 0) { return State.Unset; } return State.Ready; }\nfunction execute(address target, bytes calldata data) external { bytes32 id = keccak256(abi.encode(target, data)); require(_state(id) == State.Ready); _timestamps[id] = 1; (bool ok, ) = target.call(data); require(ok); }\nfunction execute2(address target, bytes calldata data) external { bytes32 id = keccak256(abi.encode(data)); require(_state(id) == State.Ready); (bool ok, ) = target.call(data); require(ok); } }",
+		["4:medium"],
+	],
+	[
+		"the record of a queued operation, cleared when it runs",
+		"contract T { mapping(bytes32 => bool) queued;\nfunction exec(address t, bytes calldata d) external { bytes32 h = keccak256(abi.encode(t, d)); require(queued[h]); delete queued[h]; (bool s, ) = t.call(d); require(s); }\nfunction exec2(address t, bytes calldata d, bytes32 other) external { bytes32 h = keccak256(abi.encode(t, d)); require(queued[h]); delete queued[other]; (bool s, ) = t.call(d); require(s); } }",
+		["3:low"],
+	],
+	[
+		"an operation that the caller scheduled",
+		"contract T { struct S { uint48 timepoint; } mapping(bytes32 => S) schedules; uint256 fee;\nfunction f(uint256 x) external { require(schedules[keccak256(abi.encode(msg.sender, msg.data))].timepoint != 0); fee = x; }\nfunction g(uint256 x) external { require(schedules[keccak256(abi.encode(msg.data))].timepoint != 0); fee = x; } }",
+		["3:medium"],
+	],
+	[
 		"a _msgSender that takes the sender from the calldata without asking who sent it",
 		"contract T { address owner = msg.sender; uint256 fee;\nfunction _msgSender() internal pure returns (address s) { assembly { s := shr(96, calldataload(sub(calldatasize(), 20))) } }\nfunction setFee(uint256 f) external { require(_msgSender() == owner); fee = f; } }\ncontract U { address owner = msg.sender; uint256 fee; address forwarder;\nfunction _msgSender() internal view returns (address s) { if (msg.sender == forwarder) { assembly { s := shr(96, calldataload(sub(calldatasize(), 20))) } } else { s = msg.sender; } }\nfunction setFee(uint256 f) external { require(_msgSender() == owner); fee = f; } }",
 		["3:medium"],
@@ -560,9 +620,9 @@ table("tx-origin-auth", [
 	],
 ])
 
-test("a signature check inside a loop leaves a low-confidence finding", async () => {
+test("a signature check inside a loop that may not run leaves a low-confidence finding", async () => {
 	const { findings } = await analyzeSource(
-		"contract T { uint256 fee; uint256 threshold; mapping(address => bool) isSigner; function f(uint256 x, bytes32 h, bytes[] calldata s) external { require(s.length >= threshold); for (uint256 i; i < s.length; i++) { require(isSigner[ECDSA.recover(h, s[i])]); } fee = x; } }",
+		"contract T { uint256 fee; mapping(address => bool) isSigner; function _check(bytes32 h, bytes[] calldata s) internal view { for (uint256 i; i < s.length; i++) { require(isSigner[ECDSA.recover(h, s[i])]); } } function f(uint256 x, bytes32 h, bytes[] calldata s) external { _check(h, s); fee = x; } }",
 	)
 
 	expect(findings).toMatchObject([{ ruleId: "missing-access-control", confidence: "low" }])

@@ -26,7 +26,7 @@ contract ERC20 { mapping(address=>uint) private _balances; uint _t; function _up
 pragma solidity ^0.8.0;
 contract ERC20 { mapping(address=>uint) private _balances; uint _t; function _update(address from,address to,uint v) internal { if(from==address(0)){ _t+=v; } else { uint b=_balances[from]; require(b>=v); unchecked{ _balances[from]=b-v; } } if(to==address(0)){ unchecked{ _t-=v; } } else { unchecked{ _balances[to]+=v; } } } function _mint(address a,uint v) internal { _update(address(0),a,v); } } contract T is ERC20 { function mint(uint v) external { _mint(msg.sender,v); } }
 
-=== d08 timelock queued op with struct |  | gap
+=== d08 timelock queued op with struct |
 pragma solidity ^0.8.0;
 contract T { address owner; mapping(bytes32=>bool) queued; function queue(bytes32 h) external { require(msg.sender==owner); queued[h]=true; } function exec(address t,bytes calldata d) external { bytes32 h=keccak256(abi.encode(t,d)); require(queued[h]); delete queued[h]; (bool s,)=t.call(d); require(s); } }
 

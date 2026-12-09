@@ -411,8 +411,17 @@ Some rules rely on names, because source code alone does not say who is trusted:
   something, the third to check something.
 - Names such as `owner`, `roles` or `balances` help decide how serious a finding is, and
   whether there is one.
+- A helper named like a check, such as `hasRole` or `canCall`, that checks the caller on one
+  path counts as a check, even when another path lets anyone in, such as a role that its
+  admins made public.
 - A list that anyone can join still counts as a check. So does a check of the caller against
   any stored address: owning item 1 counts for code that changes item 2.
+- A stored minimum, such as `threshold` in `require(sigs.length >= threshold)`, is taken to be
+  at least one, so a loop up to that length runs and its check counts.
+- An account that a callback asks, telling it who calls, agrees when it gives the fixed answer,
+  as an ERC-3156 flash borrower does. Whether the account checks who calls is up to it.
+- A swap that keeps what the contract holds at or above its stored reserves counts as paid
+  for, however those reserves were set.
 - Inherited code, internal helpers, libraries and simple assembly are followed, but only to
   a limited depth. Code beyond that may be missed or reported by mistake. Inside assembly,
   an ignored call result is found only when it is popped or never read, and weak randomness
