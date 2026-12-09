@@ -413,8 +413,9 @@ Some rules rely on names, because source code alone does not say who is trusted:
 - A list that anyone can join still counts as a check. So does a check of the caller against
   any stored address: owning item 1 counts for code that changes item 2.
 - Inherited code, internal helpers, libraries and simple assembly are followed, but only to
-  a limited depth. Code beyond that may be missed or reported by mistake. Ignored
-  call results and weak randomness inside assembly are mostly missed.
+  a limited depth. Code beyond that may be missed or reported by mistake. Inside assembly,
+  an ignored call result is found only when it is popped or never read, and weak randomness
+  only when a hashed or mixed block value reaches a Solidity variable.
 - Payouts to a fixed stored address are not reported, even when anyone can start them.
 - When the caller pays something, the analyzer does not compare it with what the caller
   gets. Paying 1 wei for the whole balance is not reported.

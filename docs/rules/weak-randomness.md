@@ -15,13 +15,17 @@ Findings with `low` confidence never change the exit code.
 
 - A block value (`block.timestamp`, `block.number`, `blockhash`, `block.prevrandao`, `block.difficulty`, `block.coinbase`, `block.gaslimit`) that is hashed, taken modulo, masked or mixed into a value that looks random.
 - The same through local variables. A block value stored in a variable with a name such as `random`, `seed` or `winner`, and a hashed block value in a function with such a name.
+- A hashed RANDAO value or block hash that is compared with a limit, shifted, stored or returned, such as `uint256(keccak256(..)) < max / 100` or `uint256(blockhash(n)) >> 255`.
+- The same through an internal function that returns a block value, and through inline assembly that mixes block values with `xor` or hashes them with `keccak256` into a variable.
 
 ## What it does not flag
 
 - Deadlines and time windows, such as `block.timestamp >= endTime`.
 - Rounding a time, such as `t - (t % 1 days)`, and actions every N blocks, such as `block.number % 100 == 0`.
+- A time slot returned by a function named for it, such as `slot()` returning `block.timestamp % 12`.
 - Names that only contain such a word inside another word.
-- Weak randomness inside inline assembly is mostly missed.
+- A call of a function that already reports the value, such as `_rand() % 10`: the finding is in that function.
+- Inside inline assembly, a draw made there, such as `mod(timestamp(), 10)`. Only a hashed or mixed block value that reaches a Solidity variable is followed.
 
 ## Suggested fix
 

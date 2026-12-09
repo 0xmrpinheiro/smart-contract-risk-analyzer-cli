@@ -353,7 +353,7 @@ contract W3 { mapping(uint256 => uint8) public rarity; mapping(uint256 => addres
 pragma solidity ^0.4.11;
 contract W4 { uint public pot; function spin() payable { if (msg.value < 1 ether) throw; pot += msg.value; if (now % 15 == 0) { uint x = pot; pot = 0; msg.sender.transfer(x); } } }
 
-=== B103 | rnd:roll | gap
+=== B103 | rnd:roll@medium
 pragma solidity ^0.8.0;
 contract W5 { mapping(address => uint256) public score; uint256 private nonce; function roll() external { uint256 seed; assembly { mstore(0, timestamp()) mstore(32, prevrandao()) seed := keccak256(0, 64) } score[msg.sender] = seed % 6 + 1; nonce++; } }
 

@@ -173,6 +173,8 @@ export interface StateVariableInfo {
 	isConstant: boolean
 	isImmutable: boolean
 	typeName?: ASTNode
+	/** The value of a constant. */
+	value?: ASTNode
 }
 
 export interface ContractMetadata {

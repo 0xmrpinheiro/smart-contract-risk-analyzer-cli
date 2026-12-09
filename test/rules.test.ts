@@ -399,6 +399,26 @@ table("weak-randomness", [
 		"contract T { uint256 start; function drawWinner() external view returns (uint256) { require(block.timestamp >= start); return block.timestamp % 1 days; } }",
 		[],
 	],
+	[
+		"block values mixed or hashed in inline assembly",
+		"contract T { function f() external view returns (uint256) { uint256 s; assembly { s := xor(timestamp(), prevrandao()) }\nreturn s % 6; }\nfunction g() external view returns (uint256) { uint256 h; assembly { mstore(0, timestamp()) h := keccak256(0, 32) }\nreturn h % 6; } }",
+		["2", "4"],
+	],
+	[
+		"a helper that returns block values, and one that reports them itself",
+		"contract T { function _seed() internal view returns (bytes memory) { return abi.encode(block.timestamp, block.coinbase); }\nfunction _rand() internal view returns (uint256) { return uint256(keccak256(abi.encode(block.prevrandao))); }\nfunction f() external view returns (uint256) {\nreturn uint256(keccak256(_seed())) % 10; }\nfunction g() external view returns (uint256) { return _rand() % 10; } }",
+		["2", "4"],
+	],
+	[
+		"a random hash compared with a limit, shifted or kept, and xor kept in a variable",
+		"contract T { uint256 s; function f() external view returns (bool) {\nreturn uint256(keccak256(abi.encode(block.prevrandao))) < type(uint256).max / 100; }\nfunction g() external view returns (uint256) {\nreturn uint256(blockhash(block.number - 1)) >> 255; }\nfunction h() external {\ns = uint256(keccak256(abi.encode(s, block.prevrandao))); }\nfunction k() external view returns (bool) { uint256 r = uint256(uint160(msg.sender)) ^ block.timestamp;\nreturn r & 7 == 0; } }",
+		["2", "4", "6", "8"],
+	],
+	[
+		"a time slot returned by a function named for it",
+		"contract T { uint256 constant BUCKETS = 24; function slot() external view returns (uint256) { return block.timestamp % BUCKETS; }\nfunction hourBucket() external view returns (uint256) { return block.timestamp % 12; }\nfunction roll() external view returns (uint256) {\nreturn block.timestamp % 12; } }",
+		["4"],
+	],
 ])
 
 table("delegatecall-usage", [

@@ -369,6 +369,9 @@ export function extractContracts(ast: SourceUnit): ContractMetadata[] {
 							isConstant: Boolean(variable.isDeclaredConst),
 							isImmutable: Boolean(variable.isImmutable),
 							typeName: (variable.typeName ?? undefined) as ASTNode | undefined,
+							value: variable.isDeclaredConst
+								? ((subNode.initialValue ?? undefined) as ASTNode | undefined)
+								: undefined,
 						})
 					}
 				}

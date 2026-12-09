@@ -777,7 +777,7 @@ contract Dice {
     }
 }
 
-=== B55 | rnd:breed | gap
+=== B55 | rnd:breed@medium
 pragma solidity ^0.8.20;
 contract Kitties {
     struct Cat { uint256 genes; uint64 born; }

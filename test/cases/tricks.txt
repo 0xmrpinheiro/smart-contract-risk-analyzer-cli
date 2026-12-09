@@ -166,19 +166,19 @@ contract L { address[] public users; mapping(address => uint256) public pts; uin
 pragma solidity ^0.8.0;
 contract L { uint256 public constant MAX_TOKENS = 8; address[] public tokens; mapping(address => uint256) public acc; address immutable admin = msg.sender; function addToken(address t) external { require(msg.sender == admin); require(tokens.length < MAX_TOKENS, "max"); tokens.push(t); } function poke() external { for (uint256 i; i < tokens.length; ++i) acc[tokens[i]] = block.timestamp; } }
 
-=== P37 rand compare | rnd:open | gap
+=== P37 rand compare | rnd:open@medium
 pragma solidity ^0.8.0;
 contract W { mapping(address => bool) public rare; function open() external payable { require(msg.value == 1 ether); if (uint256(keccak256(abi.encode(block.timestamp, block.prevrandao, msg.sender))) < type(uint256).max / 100) { rare[msg.sender] = true; payable(msg.sender).transfer(50 ether); } } }
 
-=== P38 rand helper number | rnd:_next | gap
+=== P38 rand helper number | rnd:_next@medium
 pragma solidity ^0.8.0;
 contract W { uint256 s; function _next() internal returns (uint256) { s = uint256(keccak256(abi.encode(s, block.timestamp, block.prevrandao))); return s; } function play() external payable { require(msg.value == 1 ether); if (_next() % 2 == 0) payable(msg.sender).transfer(2 ether); } }
 
-=== P39 hour constant bucket |  | gap
+=== P39 hour constant bucket |
 pragma solidity ^0.8.0;
 contract B { uint256 constant HOUR = 3600; uint256 constant BUCKETS = 24; uint256[24] public vol; function rec() external payable { vol[(block.timestamp / HOUR) % BUCKETS] += msg.value; } function slot() public view returns (uint256) { return block.timestamp % BUCKETS; } }
 
-=== P40 rand shift | rnd:flip | gap
+=== P40 rand shift | rnd:play@medium
 pragma solidity ^0.8.0;
 contract W { function play(bool heads) external payable { require(msg.value == 1 ether); bool side = uint256(blockhash(block.number - 1)) >> 255 == 1; if (side == heads) payable(msg.sender).transfer(2 ether); } receive() external payable {} }
 
