@@ -57,6 +57,14 @@ interface Local {
 	slot?: Slot
 	/** Declared without a value, so it starts as zero or false. */
 	startsEmpty?: boolean
+	/** `(bool ok, uint256 delay) = check(..)`: the call, and which of its results this is. */
+	part?: Part
+}
+
+/** One of the results of a call that returns several. */
+export interface Part {
+	call: FunctionCall
+	index: number
 }
 
 /** What a parameter receives from the code that makes the call. */
@@ -221,6 +229,7 @@ export class Scope {
 			this.locals.set(declaration.name, {
 				origin: value.origin,
 				initial: value.node,
+				part: value.part,
 				startsEmpty: !initial,
 				slot: isPointer
 					? ((value.node && this.slotOf(value.node)) ?? { variable: "", keys: [] })
@@ -255,7 +264,10 @@ export class Scope {
 	}
 
 	/** The values given to the parts of `(a, b) = ..`. */
-	spread(value: ASTNode | undefined, count: number): Array<{ origin: Origin; node?: ASTNode }> {
+	spread(
+		value: ASTNode | undefined,
+		count: number,
+	): Array<{ origin: Origin; node?: ASTNode; part?: Part }> {
 		const current = value && unwrapParens(value)
 
 		if (count === 1) {
@@ -270,9 +282,11 @@ export class Scope {
 		}
 
 		const whole = current ? this.originOf(current) : UNKNOWN
+		const call = current?.type === "FunctionCall" ? current : undefined
 		// `(address signer, , ) = ECDSA.tryRecover(..)`
 		return Array.from({ length: count }, (_, index) => ({
 			origin: index === 0 || !whole.isSigner ? whole : UNKNOWN,
+			part: call && { call, index },
 		}))
 	}
 
@@ -669,6 +683,19 @@ export class Scope {
 			}
 			if (assignment?.type !== "BinaryOperation" || assignment.operator !== "=") {
 				return undefined
+			}
+
+			// `(currentDelay, pendingDelay, effect) = access.delay.getFull();`
+			if (assignment.left.type === "TupleExpression") {
+				const names = assignment.left.components as Array<ASTNode | null>
+				const values = scope.spread(assignment.right as ASTNode, names.length)
+				names.forEach((component, index) => {
+					if (component?.type === "Identifier" && scope.locals.has(component.name)) {
+						const { origin, node: initial, part } = values[index]
+						scope.locals.set(component.name, { origin, initial, part })
+					}
+				})
+				continue
 			}
 
 			const name = assignment.left.type === "Identifier" ? assignment.left.name : ""

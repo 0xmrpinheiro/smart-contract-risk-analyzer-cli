@@ -55,7 +55,7 @@ export const missingAccessControlRule: RuleDefinition = {
 			"When it is less sure, for example when only some paths have a check, or a sensitive call such as `_setFee` goes to a base contract whose code was not found, the finding is low with low confidence. `_mint` and `_burn` of a missing standard token base, such as OpenZeppelin's or Solmate's `ERC20`, `ERC721` or `ERC1155`, are reported as usual.",
 		],
 		ignores: [
-			"Functions with an access check, such as `require(msg.sender == owner)`, `onlyOwner`, a role check, or a valid signature or proof.",
+			"Functions with an access check, such as `require(msg.sender == owner)`, `onlyOwner`, a role check, a valid signature or proof, or an operation that the caller scheduled, kept under a hash of the caller and the call. A check can also be one of several results of a helper, as in `(bool allowed, ) = canCall(msg.sender, ..)`.",
 			"Paying the caller what is stored for the caller, taking funds from the caller, and other bookkeeping that only touches the caller's own entry.",
 			"Internal and private functions, libraries, view and pure functions, constructors and the fallback.",
 			"When the code of a modifier or base contract is missing, names such as `onlyOwner` count as checks. A list that anyone can join still counts as a check.",

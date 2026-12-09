@@ -369,6 +369,21 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["4:medium"],
 	],
 	[
+		"one of the results of a helper that returns several",
+		"contract T { mapping(address => bool) adm; mapping(address => uint256) lvl; uint256 fee;\nfunction _get(address w) private view returns (bool, uint256) { return (adm[w], lvl[w]); }\nfunction f(uint256 x) external { (bool a, ) = _get(msg.sender); require(a); fee = x; }\nfunction g(uint256 x, address w) external { (bool a, ) = _get(w); require(a); fee = x; } }",
+		["4:medium"],
+	],
+	[
+		"a role check that lets anyone in for a role made public, and a named check that checks nothing",
+		"contract T { uint64 constant PUBLIC_ROLE = type(uint64).max; mapping(uint64 => mapping(address => uint48)) since; mapping(uint64 => uint64) required; uint256 fee; bool open;\nfunction hasRole(uint64 role, address account) public view returns (bool, uint32) { if (role == PUBLIC_ROLE) { return (true, 0); } return (since[role][account] != 0, 0); }\nfunction f(uint256 x) external { (bool ok, ) = hasRole(required[1], msg.sender); require(ok); fee = x; }\nfunction _onlyAuth(address a) internal view returns (bool) { if (a == address(0)) { return false; } return open; }\nfunction g(uint256 x) external { require(_onlyAuth(msg.sender)); fee = x; } }",
+		["5:medium"],
+	],
+	[
+		"an operation that the caller scheduled",
+		"contract T { struct S { uint48 timepoint; } mapping(bytes32 => S) schedules; uint256 fee;\nfunction f(uint256 x) external { require(schedules[keccak256(abi.encode(msg.sender, msg.data))].timepoint != 0); fee = x; }\nfunction g(uint256 x) external { require(schedules[keccak256(abi.encode(msg.data))].timepoint != 0); fee = x; } }",
+		["3:medium"],
+	],
+	[
 		"a _msgSender that takes the sender from the calldata without asking who sent it",
 		"contract T { address owner = msg.sender; uint256 fee;\nfunction _msgSender() internal pure returns (address s) { assembly { s := shr(96, calldataload(sub(calldatasize(), 20))) } }\nfunction setFee(uint256 f) external { require(_msgSender() == owner); fee = f; } }\ncontract U { address owner = msg.sender; uint256 fee; address forwarder;\nfunction _msgSender() internal view returns (address s) { if (msg.sender == forwarder) { assembly { s := shr(96, calldataload(sub(calldatasize(), 20))) } } else { s = msg.sender; } }\nfunction setFee(uint256 f) external { require(_msgSender() == owner); fee = f; } }",
 		["3:medium"],

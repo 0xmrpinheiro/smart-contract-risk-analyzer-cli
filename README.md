@@ -411,6 +411,9 @@ Some rules rely on names, because source code alone does not say who is trusted:
   something, the third to check something.
 - Names such as `owner`, `roles` or `balances` help decide how serious a finding is, and
   whether there is one.
+- A helper named like a check, such as `hasRole` or `canCall`, that checks the caller on one
+  path counts as a check, even when another path lets anyone in, such as a role that its
+  admins made public.
 - A list that anyone can join still counts as a check. So does a check of the caller against
   any stored address: owning item 1 counts for code that changes item 2.
 - Inherited code, internal helpers, libraries and simple assembly are followed, but only to

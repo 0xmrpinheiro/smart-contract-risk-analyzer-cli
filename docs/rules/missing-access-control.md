@@ -22,7 +22,7 @@ Findings with `low` confidence never change the exit code.
 
 ## What it does not flag
 
-- Functions with an access check, such as `require(msg.sender == owner)`, `onlyOwner`, a role check, or a valid signature or proof.
+- Functions with an access check, such as `require(msg.sender == owner)`, `onlyOwner`, a role check, a valid signature or proof, or an operation that the caller scheduled, kept under a hash of the caller and the call. A check can also be one of several results of a helper, as in `(bool allowed, ) = canCall(msg.sender, ..)`.
 - Paying the caller what is stored for the caller, taking funds from the caller, and other bookkeeping that only touches the caller's own entry.
 - Internal and private functions, libraries, view and pure functions, constructors and the fallback.
 - When the code of a modifier or base contract is missing, names such as `onlyOwner` count as checks. A list that anyone can join still counts as a check.

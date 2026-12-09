@@ -112,7 +112,11 @@ export function readGuard(
 	}
 
 	if (node.type === "Identifier") {
-		const { initial, from } = scope.locals.get(node.name) ?? {}
+		const { initial, from, part } = scope.locals.get(node.name) ?? {}
+		// `(bool ok, ) = check(msg.sender); require(ok);`
+		if (part) {
+			return readCall(part.call, truth, scope, fuel, part.index)
+		}
 		if (initial) {
 			const proof = readGuard(initial, truth, from ?? scope, fuel)
 			// Names of another function mean something else here.
@@ -163,8 +167,11 @@ function approvedBy(node: ASTNode, scope: Scope, depth = 0): Proof {
 		slot.keys.every((key) => !key.isAddress && !isAccount(key))
 	if (slot && slot.keys.length > 0 && !VALUE_NAME_RE.test(slot.variable) && !isItemOwner) {
 		const index = current.type === "IndexAccess" ? pathOf(current.index as ASTNode) : undefined
+		// `_schedules[hashOperation(msg.sender, target, data)]`: someone approved this caller.
+		const namesCaller = slot.keys.some((key) => key.kind === "call" && key.isForCaller)
 		return {
 			...NO_PROOF,
+			guarded: namesCaller,
 			approved: slot.keys.flatMap((key) => [...(key.id ? [key.id] : []), ...(key.madeOf ?? [])]),
 			stored: index && slot.keys.at(-1)?.kind === "param" ? [index] : [],
 		}
@@ -300,19 +307,31 @@ function readMinimum(
 	return limit.kind === "constant" && isMinimum && (isStrict || !limit.isZero) ? GUARDED : NO_PROOF
 }
 
-function readCall(node: FunctionCall, truth: boolean, scope: Scope, fuel: { left: number }): Proof {
+function readCall(
+	node: FunctionCall,
+	truth: boolean,
+	scope: Scope,
+	fuel: { left: number },
+	index?: number,
+): Proof {
 	const name = getCallName(node) ?? ""
 	const args = node.arguments as ASTNode[]
+	const hasAccount = (): boolean => args.some((argument) => isAccount(scope.originOf(argument)))
 	const returned = scope.returnedBy(node)
+	const value = returned && resultOf(returned.expression, index)
 	const inner = returned
-		? readGuard(returned.expression, truth, returned.scope, fuel)
+		? value
+			? readGuard(value, truth, returned.scope, fuel)
+			: NO_PROOF
 		: truth
-			? readReturns(node, scope, fuel)
+			? readReturns(node, scope, fuel, index)
 			: undefined
 
 	if (inner) {
-		const { proof, parameters } =
-			"proof" in inner ? inner : { proof: inner, parameters: returned?.target.fn.parameters ?? [] }
+		const { proof, parameters, checksSome } =
+			"proof" in inner
+				? inner
+				: { proof: inner, parameters: returned?.target.fn.parameters ?? [], checksSome: false }
 		const callerNames = proof.callerNames.flatMap((inner) => {
 			const [first, ...rest] = inner.split(".")
 			const argument = args[parameters.findIndex((parameter) => parameter.name === first)]
@@ -321,23 +340,27 @@ function readCall(node: FunctionCall, truth: boolean, scope: Scope, fuel: { left
 		})
 		// `verify(..)` of a library that only hashes, as long as it does not just return true.
 		const provesNothing = !proof.guarded && callerNames.length === 0
-		const isFixed = returned?.expression.type === "BooleanLiteral"
-		return provesNothing && truth && !isFixed && isProofCall(node)
-			? readProof(node, scope)
+		const isFixed = value?.type === "BooleanLiteral"
+		if (provesNothing && truth && !isFixed && isProofCall(node)) {
+			return readProof(node, scope)
+		}
+		// `hasRole(roleId, caller)` that checks the caller's role, but lets anyone in for a role
+		// that its admins made public: the check is there, and the rest is a setting.
+		const isNamedCheck = AUTHORITY_WORD_RE.test(name) && (index ?? 0) === 0 && hasAccount()
+		return provesNothing && truth && checksSome && isNamedCheck
+			? GUARDED
 			: { ...proof, callerNames }
 	}
 
-	if (!truth) {
+	if (!truth || (index ?? 0) > 0) {
 		return NO_PROOF
 	}
 
-	const hasAccount = args.some((argument) => isAccount(scope.originOf(argument)))
-
-	if (AUTHORITY_WORD_RE.test(name) && (args.length === 0 || hasAccount)) {
+	if (AUTHORITY_WORD_RE.test(name) && (args.length === 0 || hasAccount())) {
 		return GUARDED
 	}
 
-	if (LOOKUP_NAME_RE.test(name) && hasAccount && !OTHER_LOOKUP_RE.test(name)) {
+	if (LOOKUP_NAME_RE.test(name) && hasAccount() && !OTHER_LOOKUP_RE.test(name)) {
 		return GUARDED
 	}
 
@@ -349,7 +372,8 @@ function readReturns(
 	node: FunctionCall,
 	scope: Scope,
 	fuel: { left: number },
-): { proof: Proof; parameters: Array<{ name: string }> } | undefined {
+	index?: number,
+): { proof: Proof; parameters: Array<{ name: string }>; checksSome: boolean } | undefined {
 	const call = scope.depth < MAX_HELPER_DEPTH ? scope.resolve(node) : undefined
 	const body = call?.target.fn.node.body
 	if (!call || !body) {
@@ -359,10 +383,19 @@ function readReturns(
 	const { fn, contract, model } = call.target
 	const inner = Scope.forFunction(model, contract, fn, call.bindings, scope)
 	const proofs: Proof[] = []
-	const add = (known: Proof, value: ASTNode): void => {
+	const addValue = (known: Proof, value: ASTNode): void => {
 		if (value.type !== "BooleanLiteral") {
 			proofs.push(both(known, readGuard(value, true, inner, fuel)))
 		} else if (value.value) {
+			proofs.push(known)
+		}
+	}
+	// A result that cannot be read may be true.
+	const add = (known: Proof, returned: ASTNode): void => {
+		const value = resultOf(returned, index)
+		if (value) {
+			addValue(known, value)
+		} else {
 			proofs.push(known)
 		}
 	}
@@ -408,9 +441,10 @@ function readReturns(
 			case "ExpressionStatement": {
 				const value = statement.expression as ASTNode | null
 				if (value?.type === "BinaryOperation" && value.operator === "=") {
-					const isResult = value.left.type === "Identifier" && value.left.name === fn.returns[0]
-					if (isResult && fn.returns[0]) {
-						add(known, unwrapParens(value.right as ASTNode))
+					const result = fn.returns[index ?? 0]
+					const isResult = value.left.type === "Identifier" && value.left.name === result
+					if (isResult && result) {
+						addValue(known, unwrapParens(value.right as ASTNode))
 					}
 				}
 				const isRequire = value?.type === "FunctionCall" && getCallName(value) === "require"
@@ -425,7 +459,17 @@ function readReturns(
 
 	run(body, NO_PROOF)
 	const proof = proofs.length > 0 ? proofs.reduce(either) : NO_PROOF
-	return { proof, parameters: fn.parameters }
+	return { proof, parameters: fn.parameters, checksSome: proofs.some(({ guarded }) => guarded) }
+}
+
+/** The value of `return (a, b)` that a call's result at `index` gets; the whole value without one. */
+function resultOf(value: ASTNode, index: number | undefined): ASTNode | undefined {
+	const current = unwrapParens(value)
+	if (index === undefined) {
+		return current
+	}
+	const part = current.type === "TupleExpression" ? current.components[index] : undefined
+	return (part as ASTNode | null | undefined) ?? undefined
 }
 
 function isProofCall(node: FunctionCall): boolean {
@@ -447,7 +491,12 @@ function callerLookup(expression: ASTNode, scope: Scope, depth = 0): string | un
 	}
 
 	if (node.type === "Identifier") {
-		const { initial, from } = scope.locals.get(node.name) ?? {}
+		const { initial, from, part } = scope.locals.get(node.name) ?? {}
+		if (part) {
+			const returned = scope.returnedBy(part.call)
+			const value = returned && resultOf(returned.expression, part.index)
+			return value && callerLookup(value, returned.scope, depth + 1)
+		}
 		return initial && callerLookup(initial, from ?? scope, depth + 1)
 	}
 

@@ -239,7 +239,7 @@ contract C { address[] owners; mapping(address => uint256) idx1; uint256 public 
 pragma solidity ^0.8.0;
 contract C { mapping(bytes4 => mapping(address => bool)) public can; address root = msg.sender; uint256 public fee; modifier permitted { require(can[msg.sig][msg.sender] || msg.sender == root, "auth"); _; } function grant(bytes4 s, address a) external permitted { can[s][a] = true; } function setFee(uint256 f) external permitted { fee = f; } }
 
-=== P55 tuple role struct |  | gap
+=== P55 tuple role struct |
 pragma solidity ^0.8.0;
 contract C { struct M { bool active; uint8 level; } mapping(address => M) members; uint256 public fee; constructor() { members[msg.sender] = M(true, 9); } function setFee(uint256 f) external { (bool a, uint8 l) = _get(msg.sender); require(a && l >= 5); fee = f; } function _get(address w) private view returns (bool, uint8) { M storage m = members[w]; return (m.active, m.level); } }
 
@@ -339,7 +339,7 @@ contract A { bytes32 constant ADMIN = 0xb53127684a568b3173ae13b9f8a6016e243e63b6
 pragma solidity ^0.8.0;
 contract A { uint256 public fee; bytes32 constant S = keccak256("a"); function setFee(uint256 f) external { assembly { let o := sload(S.slot) } fee = f; } }
 
-=== K55 tuple min |  | gap
+=== K55 tuple min |
 pragma solidity ^0.8.0;
 contract C { mapping(address => bool) adm; mapping(address => uint256) lvl; uint256 public fee; function _get(address w) private view returns (bool, uint256) { return (adm[w], lvl[w]); } function setFee(uint256 f) external { (bool a, ) = _get(msg.sender); require(a); fee = f; } }
 
