@@ -62,7 +62,7 @@ pragma solidity ^0.8.0;
 library ECDSA { function tryRecover(bytes32 h,bytes memory s) internal pure returns(address,uint8){ return (ecrecover(h,27,0,0),0); } function recover(bytes32 h,bytes memory s) internal pure returns(address){ (address r,uint8 e)=tryRecover(h,s); require(e==0); return r; } function toEthSignedMessageHash(bytes32 h) internal pure returns(bytes32){ return keccak256(abi.encodePacked("x",h)); } }
 contract C { using ECDSA for bytes32; address signer; mapping(bytes32=>bool) used; mapping(address=>uint) bal; function claim(address to,uint a,bytes calldata sig) external { bytes32 h=keccak256(abi.encode(to,a)); require(!used[h]); require(h.toEthSignedMessageHash().recover(sig)==signer); used[h]=true; bal[to]+=a; } function claim2(address to,uint a,bytes calldata sig) external { require(_ok(keccak256(abi.encode(to,a)),sig)); bal[to]+=a; } function _ok(bytes32 h,bytes memory sig) private view returns(bool){ return ECDSA.recover(h,sig)==signer; } function claim3(address to,uint a,uint8 v,bytes32 r,bytes32 s) external { address rec=ecrecover(keccak256(abi.encode(to,a)),v,r,s); require(rec==signer&&rec!=address(0)); bal[to]+=a; } }
 
-=== e13 threshold signature loop |  | gap
+=== e13 threshold signature loop |
 pragma solidity ^0.8.0;
 contract C { mapping(address=>bool) isSigner; uint threshold; mapping(bytes32=>bool) used; mapping(address=>uint) bal; function mint(address to,uint a,bytes32 id,uint8[] calldata v,bytes32[] calldata r,bytes32[] calldata s) external { require(v.length>=threshold&&!used[id]); bytes32 h=keccak256(abi.encode(to,a,id)); address last; for(uint i;i<v.length;i++){ address x=ecrecover(h,v[i],r[i],s[i]); require(x>last&&isSigner[x]); last=x; } used[id]=true; bal[to]+=a; } }
 

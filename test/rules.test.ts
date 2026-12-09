@@ -379,6 +379,11 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["5:medium"],
 	],
 	[
+		"a check in a loop that an earlier check makes run",
+		"contract T { mapping(address => bool) isSigner; uint256 threshold; uint256 fee;\nfunction f(uint256 x, uint8[] calldata v, bytes32[] calldata r, bytes32[] calldata s) external { require(v.length >= threshold); bytes32 h = keccak256(abi.encode(x)); for (uint256 i; i < v.length; i++) { require(isSigner[ecrecover(h, v[i], r[i], s[i])]); } fee = x; }\nfunction g(uint256 x, uint8[] calldata v, bytes32[] calldata r, bytes32[] calldata s) external { if (v.length < threshold) { revert(); } bytes32 h = keccak256(abi.encode(x)); for (uint256 i = 0; i < v.length; i++) { require(isSigner[ecrecover(h, v[i], r[i], s[i])]); } fee = x; }\nfunction k(uint256 x, uint8[] calldata v, bytes32[] calldata r, bytes32[] calldata s) external { require(v.length >= 0); bytes32 h = keccak256(abi.encode(x)); for (uint256 i; i < v.length; i++) { require(isSigner[ecrecover(h, v[i], r[i], s[i])]); } fee = x; } }",
+		["4:low"],
+	],
+	[
 		"a check passed to a helper that only joins what it is given",
 		"contract T { mapping(address => mapping(address => uint256)) can; mapping(address => uint256) dai;\nfunction either(bool x, bool y) internal pure returns (bool z) { assembly { z := or(x, y) } }\nfunction wish(address bit, address usr) internal view returns (bool) { return either(bit == usr, can[bit][usr] == 1); }\nfunction move(address src, address dst, uint256 rad) external { require(wish(src, msg.sender)); dai[src] -= rad; dai[dst] += rad; }\nfunction move2(address src, address dst, uint256 rad) external { require(either(src == dst, can[src][dst] == 1)); dai[src] -= rad; dai[dst] += rad; } }",
 		["5:medium"],
@@ -605,9 +610,9 @@ table("tx-origin-auth", [
 	],
 ])
 
-test("a signature check inside a loop leaves a low-confidence finding", async () => {
+test("a signature check inside a loop that may not run leaves a low-confidence finding", async () => {
 	const { findings } = await analyzeSource(
-		"contract T { uint256 fee; uint256 threshold; mapping(address => bool) isSigner; function f(uint256 x, bytes32 h, bytes[] calldata s) external { require(s.length >= threshold); for (uint256 i; i < s.length; i++) { require(isSigner[ECDSA.recover(h, s[i])]); } fee = x; } }",
+		"contract T { uint256 fee; mapping(address => bool) isSigner; function _check(bytes32 h, bytes[] calldata s) internal view { for (uint256 i; i < s.length; i++) { require(isSigner[ECDSA.recover(h, s[i])]); } } function f(uint256 x, bytes32 h, bytes[] calldata s) external { _check(h, s); fee = x; } }",
 	)
 
 	expect(findings).toMatchObject([{ ruleId: "missing-access-control", confidence: "low" }])

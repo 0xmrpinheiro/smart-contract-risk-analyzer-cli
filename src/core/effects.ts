@@ -298,6 +298,8 @@ class EffectWalker {
 	private collected: Proof | undefined
 	/** Stored variables that are known to be empty. */
 	private readonly empty = new Set<string>()
+	/** Paths such as `v.length` that a check keeps at one or more, as `v.length >= threshold` does. */
+	private readonly positive = new Set<string>()
 	/** What the checks so far prove together. */
 	private known = NO_PROOF
 	/** Set after `if (msg.sender != owner) return;` */
@@ -410,6 +412,7 @@ class EffectWalker {
 				this.maybe(
 					[node.conditionExpression, node.body, node.loopExpression],
 					this.canSkip(node, node.conditionExpression as ASTNode | null, node.body as ASTNode),
+					this.mustRun(node),
 				)
 				return
 			case "WhileStatement":
@@ -455,6 +458,9 @@ class EffectWalker {
 		walker.collected = NO_PROOF
 		for (const name of this.empty) {
 			walker.empty.add(name)
+		}
+		for (const path of this.positive) {
+			walker.positive.add(path)
 		}
 		return walker
 	}
@@ -531,8 +537,79 @@ class EffectWalker {
 		return bounds.length > 0 && !isCompared && statements.every(isCheck) && !changes
 	}
 
+	/**
+	 * `require(v.length >= threshold); for (uint256 i; i < v.length; i++) { .. }`: a loop from zero
+	 * up to a length that a check keeps at one or more runs at least once.
+	 */
+	private mustRun(loop: ASTNode & { type: "ForStatement" }): boolean {
+		const condition = loop.conditionExpression && unwrapParens(loop.conditionExpression as ASTNode)
+		const init = loop.initExpression as ASTNode | null
+		if (condition?.type !== "BinaryOperation" || !init) {
+			return false
+		}
+
+		const [counter, bound] =
+			condition.operator === "<"
+				? [condition.left, condition.right]
+				: condition.operator === ">"
+					? [condition.right, condition.left]
+					: []
+		const name = counter && pathOf(counter as ASTNode)
+		const limit = bound && pathOf(bound as ASTNode)
+		const isZero = (value: unknown): boolean =>
+			!isAstNode(value) || Boolean(this.scope.originOf(value).isZero)
+		const startsAtZero =
+			init.type === "VariableDeclarationStatement"
+				? init.variables.length === 1 &&
+					(init.variables[0] as { name?: string } | null)?.name === name &&
+					isZero(init.initialValue ?? undefined)
+				: init.type === "ExpressionStatement" &&
+					init.expression?.type === "BinaryOperation" &&
+					init.expression.operator === "=" &&
+					pathOf(init.expression.left as ASTNode) === name &&
+					isZero(init.expression.right)
+		return name !== undefined && limit !== undefined && startsAtZero && this.positive.has(limit)
+	}
+
+	/** `require(v.length >= threshold)` keeps `v.length` at one or more, for a stored threshold. */
+	private notePositive(condition: ASTNode, truth: boolean): void {
+		const node = unwrapParens(condition)
+		if (node.type !== "BinaryOperation") {
+			return
+		}
+		if ((node.operator === "&&" && truth) || (node.operator === "||" && !truth)) {
+			this.notePositive(node.left as ASTNode, truth)
+			this.notePositive(node.right as ASTNode, truth)
+			return
+		}
+
+		const flipped: Record<string, string> = { "<": ">=", "<=": ">", ">": "<=", ">=": "<" }
+		const operator = truth ? node.operator : flipped[node.operator]
+		const [bounded, minimum] =
+			operator === ">=" || operator === ">"
+				? [node.left, node.right]
+				: operator === "<=" || operator === "<"
+					? [node.right, node.left]
+					: []
+		if (!bounded || !minimum) {
+			return
+		}
+		const origin = this.scope.originOf(minimum as ASTNode)
+		const isStrict = operator === ">" || operator === "<"
+		const isPositive =
+			origin.kind === "state" ||
+			(origin.kind === "constant" &&
+				(!origin.isZero || isStrict) &&
+				isAstNode(minimum) &&
+				minimum.type === "NumberLiteral")
+		const path = pathOf(bounded as ASTNode)
+		if (isPositive && path) {
+			this.positive.add(path)
+		}
+	}
+
 	/** Loop bodies and try blocks: they may run, and prove nothing for the code after them. */
-	private maybe(parts: unknown[], canSkip = false): void {
+	private maybe(parts: unknown[], canSkip = false, mustRun = false): void {
 		const scope = this.scope.branch([])
 		const entry = new Map(scope.locals)
 		const { callerPays, knowsCaller, passesCaller } = this.effects
@@ -558,8 +635,11 @@ class EffectWalker {
 		if (!guarded) {
 			append(this.effects, effects)
 		}
-		this.effects.possiblyGuarded ||= guarded && !canSkip
+		this.effects.possiblyGuarded ||= guarded && !canSkip && !mustRun
 		this.scope.join(scope, entry)
+		if (guarded && mustRun) {
+			this.apply({ ...(walker.collected ?? NO_PROOF), callerNames: [] })
+		}
 	}
 
 	private branch(node: ASTNode & { type: "IfStatement" }): void {
@@ -571,6 +651,9 @@ class EffectWalker {
 		const stops = [findStop(trueBody, this.scope), falseBody && findStop(falseBody, this.scope)]
 		const passes = stops[0] === "revert" ? false : stops[1] === "revert" ? true : undefined
 		this.expression(condition, { use: "tested", passes })
+		if (passes !== undefined) {
+			this.notePositive(condition, passes)
+		}
 		this.effects.callerPays ||=
 			passes !== undefined && requiresRepayment(condition, passes, this.scope)
 
@@ -945,6 +1028,7 @@ class EffectWalker {
 
 		if (callee.type === "Identifier" && ["require", "assert"].includes(name)) {
 			if (args[0] && certain) {
+				this.notePositive(args[0], true)
 				this.apply(readGuard(args[0], true, this.scope))
 				this.effects.callerPays ||= requiresRepayment(args[0], true, this.scope)
 			}
