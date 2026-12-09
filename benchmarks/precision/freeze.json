@@ -32,6 +32,12 @@
 					"to": "high"
 				}
 			]
+		},
+		{
+			"date": "2026-12-09",
+			"commit": "7fd92fb2f3e1504e0a1a5a103a3dbfa107ef1988",
+			"change": "Rule fixes for the known gap cases in test/cases (#13), each with small made-up contracts as tests, not from held-out findings. unchecked-low-level-call reports a call result that inline assembly pops or never reads. weak-randomness and tx-origin-auth follow values through helpers, modifier arguments and inline assembly. external-call-before-state-update no longer counts a counter as a lock, unbounded-storage-loop accepts a list whose pushes are capped, and missing-access-control recognises more checks and more ways to move funds or rights.",
+			"heldOut": "Running analyze and check on all five corpora at this commit gives the same findings as before (same keys, lines, severities and messages), plus two new unchecked-low-level-call findings, both labelled intentional: OpenZeppelin Blockhash._historyStorageCall in the tuning set and Safe CompatibilityFallbackHandler.simulate in the held-out set. The Safe numbers now include a finding of a rule changed after the freeze, so they are no longer fully held out; every other held-out count is unchanged."
 		}
 	]
 }

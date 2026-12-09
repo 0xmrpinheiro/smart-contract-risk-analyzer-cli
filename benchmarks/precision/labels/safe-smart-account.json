@@ -54,6 +54,18 @@
 			"reason": "Anyone can delegatecall any code, but the assembly always ends in revert, so no state change stays."
 		},
 		{
+			"rule": "unchecked-low-level-call",
+			"path": "contracts/handler/CompatibilityFallbackHandler.sol",
+			"contract": "CompatibilityFallbackHandler",
+			"function": "simulate",
+			"ordinal": 1,
+			"line": 134,
+			"severity": "high",
+			"message": "Function CompatibilityFallbackHandler.simulate ignores the result of a low-level call.",
+			"label": "intentional",
+			"reason": "simulateAndRevert always reverts, so the call result is always false; the code comment says so, and the outcome is read from the return data."
+		},
+		{
 			"rule": "missing-access-control",
 			"path": "contracts/libraries/MultiSend.sol",
 			"contract": "MultiSend",
