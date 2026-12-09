@@ -9,10 +9,10 @@ commit, runs the built CLI with `--format json`, and joins every finding to a ha
 **No label on this page is a vulnerability claim about the named project.** The projects are well
 reviewed. A label only says whether a `scra` finding would help a reviewer of that code.
 
-- Tool: `scra` 0.1.1, commit `7fd92fb2f3e1504e0a1a5a103a3dbfa107ef1988`
+- Tool: `scra` 0.1.1, commit `8f4a4404c0931cc7a4cf0a49b64fcc37d32694d4`
 - Rules frozen at commit `bf5a8002dbf472b0bf8c17b84a93a5976d3bf4d5` on 2026-12-05
 - Held-out set labelled once, after the freeze, on 2026-12-05
-- Rule changes after the freeze: 3 commit(s) (see [Changes after the freeze](#changes-after-the-freeze))
+- Rule changes after the freeze: 4 commit(s) (see [Changes after the freeze](#changes-after-the-freeze))
 - Generated on 2026-12-09
 
 ## Headline: held-out set
@@ -34,6 +34,7 @@ The held-out set was not used to change what any rule finds. After it was labell
 - 2026-12-05, commit `ee07f9aef10cd444baddfaf8ec8be6b6f76f66a5`: Two rule fixes from a code review, with small made-up contracts as tests, not from held-out findings. A caller check in a loop body no longer covers the body when break, continue or return can leave the body before the check (this had hidden true missing-access-control findings). Before Solidity 0.5, var x = s[k] now points into storage only for a struct, array or mapping, not for a contract-type value (this had given a new false positive). Running analyze and check on all five corpora at this commit gives the same findings as at the freeze (same keys, lines, severities and messages), so every held-out number is unchanged.
 - 2026-12-05, commit `772e8216da525b3218759f328184e3600fb631a0`: Default severities lowered with the owner's approval, because the held-out set had 0 actionable findings for these rules (0 of 18 for missing-access-control, 0 of 4 for external-call-before-state-update, 0 of 4 for delegatecall-usage). missing-access-control: high to medium, and its less-sure (low-confidence) findings from medium to low. external-call-before-state-update: high to medium. delegatecall-usage: critical to high; its per-finding ratings did not change. No rule finds anything new or different. Running analyze and check on all five corpora at this commit gives the same findings as before (same keys, lines and messages); only the severity of the missing-access-control and external-call-before-state-update findings changed. The severity fields in the labels were updated to match; no label or reason changed, so every held-out count is unchanged.
 - 2026-12-09, commit `7fd92fb2f3e1504e0a1a5a103a3dbfa107ef1988`: Rule fixes for the known gap cases in test/cases (#13), each with small made-up contracts as tests, not from held-out findings. unchecked-low-level-call reports a call result that inline assembly pops or never reads. weak-randomness and tx-origin-auth follow values through helpers, modifier arguments and inline assembly. external-call-before-state-update no longer counts a counter as a lock, unbounded-storage-loop accepts a list whose pushes are capped, and missing-access-control recognises more checks and more ways to move funds or rights. Running analyze and check on all five corpora at this commit gives the same findings as before (same keys, lines, severities and messages), plus two new unchecked-low-level-call findings, both labelled intentional: OpenZeppelin Blockhash._historyStorageCall in the tuning set and Safe CompatibilityFallbackHandler.simulate in the held-out set. The Safe numbers now include a finding of a rule changed after the freeze, so they are no longer fully held out; every other held-out count is unchanged.
+- 2026-12-09, commit `83d2ac232323fdea3c8672f8188bedf611451d4a`: missing-access-control recognises more access checks (#14), for the OpenZeppelin findings labelled wrong in the tuning set and with small made-up contracts as tests, not from held-out findings: one result of a helper that returns several, a call the caller scheduled, an operation that a timelock has ready, an allowance kept in a transient slot, an ERC-3156 borrower that agrees through its callback, a check passed to a helper that only joins its arguments, a loop that an earlier check makes run, and a swap that keeps the contract's balances above its stored reserves. Checks are followed through eight helpers instead of six. Running analyze and check on all five corpora at this commit gives the same held-out findings as before (same keys, lines, severities and messages), so every held-out count is unchanged. In the tuning set, the 11 OpenZeppelin findings labelled wrong are no longer reported.
 
 To check this again, build the commit named at the top of this page and run:
 
@@ -88,7 +89,7 @@ Lines of code are lines with something other than white space or a comment, in t
 
 | Corpus | Tag | Commit | Analyzed | Files | Lines of code | Findings | Labelled | Files with no finding | Read problems in analyzed files |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| OpenZeppelin Contracts | `v5.7.0` | `cab19933c33c` | `contracts` minus `contracts/mocks`, `contracts/vendor` | 247 | 17144 | 29 | 29 | 233 | 0 |
+| OpenZeppelin Contracts | `v5.7.0` | `cab19933c33c` | `contracts` minus `contracts/mocks`, `contracts/vendor` | 247 | 17144 | 18 | 18 | 235 | 0 |
 | Solmate | none | `89365b880c4f` | `src` minus `src/test` | 20 | 1425 | 0 | 0 | 20 | 0 |
 | Uniswap v3-core | `v1.0.0` | `e3589b192d0b` | `contracts` minus `contracts/test` | 33 | 1983 | 7 | 7 | 31 | 0 |
 | Safe smart account | `v1.4.1` | `bf943f80fec5` | `contracts` minus `contracts/test`, `contracts/examples` | 33 | 1064 | 11 | 11 | 23 | 0 |
@@ -127,12 +128,12 @@ Lines of code are lines with something other than white space or a comment, in t
 | Tuning set | Value |
 | --- | --- |
 | Lines of code | 18569 |
-| Findings | 29 |
-| Findings per 1,000 lines | 1.56 |
+| Findings | 18 |
+| Findings per 1,000 lines | 0.97 |
 | Actionable per 1,000 lines | 0.00 |
 | Intentional per 1,000 lines | 0.97 |
-| Wrong per 1,000 lines | 0.59 |
-| Files with no finding | 253 of 267 (95%) |
+| Wrong per 1,000 lines | 0.00 |
+| Files with no finding | 255 of 267 (96%) |
 
 | Rule | Default severity | Findings | Labelled | Actionable | Intentional | Wrong | Actionable share |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -141,7 +142,7 @@ Lines of code are lines with something other than white space or a comment, in t
 | `external-call-before-state-update` | medium | 4 | 4 | 0 | 4 | 0 | 0% |
 | `unchecked-low-level-call` | high | 1 | 1 | 0 | 1 | 0 | 0% |
 | `tx-origin-auth` | high | 0 | 0 | 0 | 0 | 0 | n/a |
-| `missing-access-control` | medium | 12 | 12 | 0 | 1 | 11 | 0% |
+| `missing-access-control` | medium | 1 | 1 | 0 | 1 | 0 | 0% |
 | `weak-randomness` | medium | 0 | 0 | 0 | 0 | 0 | n/a |
 | `unbounded-storage-loop` | medium | 7 | 7 | 0 | 7 | 0 | 0% |
 
@@ -151,6 +152,17 @@ Findings that the rule changes removed from the tuning set (they were labelled b
 | --- | --- | --- | --- | --- |
 | openzeppelin-contracts | `missing-access-control` | `ERC721.approve` | wrong | rule change before the freeze: a caller-not-zero test no longer hides a caller check, and a check in a loop body covers that body |
 | openzeppelin-contracts | `missing-access-control` | `ERC721Wrapper.withdrawTo` | wrong | rule change before the freeze: a caller-not-zero test no longer hides a caller check, and a check in a loop body covers that body |
+| openzeppelin-contracts | `missing-access-control` | `AccessManager.grantRole` | wrong | rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved |
+| openzeppelin-contracts | `missing-access-control` | `AccessManager.revokeRole` | wrong | rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved |
+| openzeppelin-contracts | `missing-access-control` | `AccessManager.setRoleAdmin` | wrong | rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved |
+| openzeppelin-contracts | `missing-access-control` | `AccessManager.setRoleGuardian` | wrong | rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved |
+| openzeppelin-contracts | `missing-access-control` | `AccessManager.setTargetFunctionRole` | wrong | rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved |
+| openzeppelin-contracts | `missing-access-control` | `AccessManager.setTargetClosed` | wrong | rule change for #14: the first result of a helper that returns several, such as _canCallSelf, is read, and a call that the caller scheduled is approved |
+| openzeppelin-contracts | `missing-access-control` | `Governor.execute` | wrong | rule change for #14: the state of an id that helpers read, such as a proposal that succeeded or is queued, approves the values hashed into that id |
+| openzeppelin-contracts | `missing-access-control` | `TimelockController.execute` | wrong | rule change for #14: isOperationReady(id), read through getOperationState, approves the values hashed into id |
+| openzeppelin-contracts | `missing-access-control` | `TimelockController.executeBatch` | wrong | rule change for #14: isOperationReady(id), read through getOperationState, approves the values hashed into id |
+| openzeppelin-contracts | `missing-access-control` | `ERC20.transferFrom` | wrong | rule change for #14: an allowance kept in a transient slot, as in ERC20TemporaryApproval, or worked out by allowance(), is read |
+| openzeppelin-contracts | `missing-access-control` | `ERC20FlashMint.flashLoan` | wrong | rule change for #14: a receiver that its onFlashLoan callback, told who calls, must answer with a fixed value agrees for the caller |
 
 ## Recall on SmartBugs Curated
 
@@ -208,9 +220,9 @@ time. The table counts how many of them `missing-access-control` then reports.
 
 | Corpus | Functions with a removed check | Already reported with the check | Not reported with the check | Reported after removal | Mutation recall |
 | --- | --- | --- | --- | --- | --- |
-| openzeppelin-contracts | 47 | 8 | 39 | 27 | 69% |
+| openzeppelin-contracts | 47 | 0 | 47 | 33 | 70% |
 | solmate | 11 | 0 | 11 | 7 | 64% |
-| all | 58 | 8 | 50 | 34 | 68% |
+| all | 58 | 0 | 58 | 40 | 69% |
 
 Functions that were already reported with their check in place (findings labelled wrong) do not count toward the recall.
 
@@ -223,6 +235,8 @@ Not reported after the check was removed (the rule only reports functions that c
 - `AccessManager.setTargetAdminDelay` in `contracts/access/manager/AccessManager.sol`, removed `onlyAuthorized`
 - `AccessManager.updateAuthority` in `contracts/access/manager/AccessManager.sol`, removed `onlyAuthorized`
 - `ERC7821.execute` in `contracts/account/extensions/draft-ERC7821.sol`, removed `if (!_erc7821AuthorizedExecutor(msg.sender, mode, executionData))`
+- `TimelockController.execute` in `contracts/governance/TimelockController.sol`, removed `onlyRoleOrOpenRole(EXECUTOR_ROLE)`
+- `TimelockController.executeBatch` in `contracts/governance/TimelockController.sol`, removed `onlyRoleOrOpenRole(EXECUTOR_ROLE)`
 - `GovernorCrosschain.relayCrosschain` in `contracts/governance/extensions/GovernorCrosschain.sol`, removed `onlyGovernance`
 - `GovernorTimelockAccess.setAccessManagerIgnored` in `contracts/governance/extensions/GovernorTimelockAccess.sol`, removed `onlyGovernance`
 - `GovernorVotesQuorumFraction.updateQuorumNumerator` in `contracts/governance/extensions/GovernorVotesQuorumFraction.sol`, removed `onlyGovernance`
@@ -291,7 +305,7 @@ Default-high and default-critical rules on the held-out set, and rules whose def
 | --- | --- | --- | --- | --- | --- | --- |
 | openzeppelin-contracts | `delegatecall-usage` | 5 | 5 | 0 | 5 | 0 |
 | openzeppelin-contracts | `external-call-before-state-update` | 4 | 4 | 0 | 4 | 0 |
-| openzeppelin-contracts | `missing-access-control` | 12 | 12 | 0 | 1 | 11 |
+| openzeppelin-contracts | `missing-access-control` | 1 | 1 | 0 | 1 | 0 |
 | openzeppelin-contracts | `unbounded-storage-loop` | 7 | 7 | 0 | 7 | 0 |
 | openzeppelin-contracts | `unchecked-low-level-call` | 1 | 1 | 0 | 1 | 0 |
 | uniswap-v3-core | `missing-access-control` | 7 | 7 | 0 | 4 | 3 |
@@ -306,26 +320,15 @@ Default-high and default-critical rules on the held-out set, and rules whose def
 
 | Corpus | Rule | Where | Function | Severity | Label | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:239` | `AccessManager.grantRole` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:244` | `AccessManager.revokeRole` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:257` | `AccessManager.setRoleAdmin` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:262` | `AccessManager.setRoleGuardian` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:380` | `AccessManager.setTargetFunctionRole` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/access/manager/AccessManager.sol:424` | `AccessManager.setTargetClosed` | medium | wrong | Has the onlyAuthorized modifier, which reverts unless _canCallSelf allows the caller or the caller scheduled this call. |
 | openzeppelin-contracts | `external-call-before-state-update` | `contracts/access/manager/AccessManager.sol:528` | `AccessManager.execute` | medium | intentional | The only write after the call restores the saved _executionId marker; the caller check and schedule use happen before the call. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/account/utils/draft-ERC7579Utils.sol:234` | `ERC7579Utils._delegatecall` | medium | intentional | Private helper for the ERC-7579 delegatecall execution mode; the account decides who may execute. |
 | openzeppelin-contracts | `unbounded-storage-loop` | `contracts/governance/extensions/GovernorTimelockAccess.sol:167` | `GovernorTimelockAccess.proposalExecutionPlan` | low | intentional | View function; the loop runs once per proposal operation, a count fixed when the proposal was made. |
 | openzeppelin-contracts | `unbounded-storage-loop` | `contracts/governance/Governor.sol:222` | `Governor._checkGovernance` | medium | intentional | Pops the governance call queue until it finds the expected call and reverts when the queue is empty; the queue only holds calls of the executing proposal. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/governance/Governor.sol:395` | `Governor.execute` | medium | wrong | Targets, values and calldata are hashed into proposalId and _validateStateBitmap requires that proposal to have passed (and be queued if needed); the check was not recognised. |
 | openzeppelin-contracts | `external-call-before-state-update` | `contracts/governance/Governor.sol:421` | `Governor.execute` | medium | intentional | The proposal is marked executed before the calls; the write after them only clears the governance call queue. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/governance/TimelockController.sol:356` | `TimelockController.execute` | medium | wrong | Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready. |
 | openzeppelin-contracts | `external-call-before-state-update` | `contracts/governance/TimelockController.sol:366` | `TimelockController.execute` | medium | intentional | _afterCall marks the operation done after the call and first re-checks it is ready, so a re-entered second run reverts. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/governance/TimelockController.sol:383` | `TimelockController.executeBatch` | medium | wrong | Has onlyRoleOrOpenRole(EXECUTOR_ROLE), and _beforeCall requires the hashed operation to be scheduled and ready. |
 | openzeppelin-contracts | `external-call-before-state-update` | `contracts/governance/TimelockController.sol:401` | `TimelockController.executeBatch` | medium | intentional | _afterCall marks the operation done after the calls and first re-checks it is ready, so a re-entered second run reverts. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/proxy/Proxy.sol:31` | `Proxy._delegate` | high | intentional | The core of every proxy: delegatecall to the implementation is the purpose of the contract. |
 | openzeppelin-contracts | `missing-access-control` | `contracts/proxy/utils/UUPSUpgradeable.sol:88` | `UUPSUpgradeable.upgradeToAndCall` | medium | intentional | Reported only through UUPSUpgradeableMock (excluded mocks folder), whose empty _authorizeUpgrade is a test mock; the library leaves the check to the inheriting contract. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/token/ERC20/ERC20.sol:142` | `ERC20.transferFrom` | medium | wrong | _spendAllowance still requires an allowance; ERC20TemporaryApproval only adds a transient allowance that the owner set, which the tool does not read. |
-| openzeppelin-contracts | `missing-access-control` | `contracts/token/ERC20/extensions/ERC20FlashMint.sol:105` | `ERC20FlashMint.flashLoan` | medium | wrong | The receiver must return the ERC-3156 magic value and approve repayment; _spendAllowance on the receiver then burns the loan plus fee. |
 | openzeppelin-contracts | `unchecked-low-level-call` | `contracts/utils/Blockhash.sol:48` | `Blockhash._historyStorageCall` | high | intentional | The staticcall result is popped on purpose: the output word at 0x20 is zeroed first, so a failed call returns a zero hash. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/utils/LowLevelCall.sol:76` | `LowLevelCall.delegatecallNoReturn` | high | intentional | A low-level call helper library; delegatecall to the target its caller passes is the documented purpose. |
 | openzeppelin-contracts | `delegatecall-usage` | `contracts/utils/LowLevelCall.sol:90` | `LowLevelCall.delegatecallReturn64Bytes` | medium | intentional | A low-level call helper library; delegatecall to the target its caller passes is the documented purpose. |
