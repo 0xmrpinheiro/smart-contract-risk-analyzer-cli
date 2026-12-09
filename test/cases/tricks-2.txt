@@ -98,7 +98,7 @@ pragma solidity ^0.8.20;
 contract A { address immutable t; constructor(address x) { t = x; }
 receive() external payable { address x = t; assembly { if iszero(call(gas(), x, callvalue(), 0, 0, 0, 0)) { revert(0, 0) } } } }
 
-=== Pd2 assembly pays msg.value to param |  | gap
+=== Pd2 assembly pays msg.value to param |
 pragma solidity ^0.8.20;
 contract A { function fwd(address to) external payable { assembly { if iszero(call(gas(), to, callvalue(), 0, 0, 0, 0)) { revert(0, 0) } } } }
 
@@ -248,7 +248,7 @@ interface IERC20 { function transfer(address, uint256) external returns (bool); 
 contract A { IERC20 t; mapping(address => uint256) b;
 function dep(uint256 a, address r) external { require(t.transferFrom(msg.sender, address(this), a)); b[r] += a; if (a < 10) return; b[r] += 1; } }
 
-=== Pj1 ok is read in the next loop round |  | gap
+=== Pj1 ok is read in the next loop round | ac:f@medium
 pragma solidity ^0.8.20;
 contract A { function f(address payable[] calldata to) external payable { bool ok = true; for (uint i; i < to.length; i++) { require(ok); (ok, ) = to[i].call{value: 1}(""); } require(ok); } }
 
@@ -264,7 +264,7 @@ contract A { function f(address payable to) external payable returns (bool ok) {
 pragma solidity ^0.8.20;
 contract A { function f(address payable to) external payable { bool ok; (ok, ) = to.call{value: msg.value}(""); assembly { if iszero(ok) { revert(0, 0) } } } }
 
-=== Pj5 read in the loop condition and after-step |  | gap
+=== Pj5 read in the loop condition and after-step | ac:f@medium
 pragma solidity ^0.8.20;
 contract A { function f(address payable to) external payable { bool ok; uint n; do { (ok, ) = to.call{value: 1}(""); n++; } while (!ok && n < 3); } }
 

@@ -58,7 +58,7 @@ contract V { uint fees; address payable immutable feeRecipient; constructor(addr
 pragma solidity ^0.8.0;
 contract V { address owner; modifier initializer(){ _; } function initialize(address o) external initializer { owner=o; } }
 
-=== f15 reinitializer with user version | ac:reinit | gap
+=== f15 reinitializer with user version | ac:reinit@medium
 pragma solidity ^0.8.0;
 contract V { address owner; modifier onlyInitializing(){ require(true); _; } function reinit(address o) external onlyInitializing { owner=o; } }
 

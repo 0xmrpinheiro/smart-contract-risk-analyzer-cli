@@ -97,11 +97,11 @@ contract A { address public owner; function claimOwner() external { assembly { s
 pragma solidity ^0.8.0;
 contract A { address public owner; function setOwner(address n) external { assembly { let clean := shr(96, shl(96, n)) sstore(owner.slot, clean) } } }
 
-=== P21 asm sweep caller | ac:sweep | gap
+=== P21 asm sweep caller | ac:sweep@medium
 pragma solidity ^0.8.0;
 contract A { receive() external payable {} function sweep() external { assembly { if iszero(call(gas(), caller(), selfbalance(), 0, 0, 0, 0)) { revert(0, 0) } } } }
 
-=== P22 asm pause and log | ac:mint | gap
+=== P22 asm pause and log | ac:mint@medium
 pragma solidity ^0.8.0;
 contract A { mapping(address => uint256) public balanceOf; bool paused; function mint(address to, uint256 v) external { assembly { if sload(paused.slot) { revert(0, 0) } log2(0, 0, 0x1234, caller()) } balanceOf[to] += v; } }
 
@@ -117,7 +117,7 @@ contract O { struct Ord { address maker; uint256 amt; } mapping(uint256 => Ord) 
 pragma solidity ^0.8.0;
 contract N { mapping(uint256 => address) public ownerOf; mapping(uint256 => address) public getApproved; function approve(address s, uint256 id) external { require(ownerOf[id] != address(0)); getApproved[id] = s; } function transferFrom(address f, address t, uint256 id) external { require(ownerOf[id] == f && (msg.sender == f || getApproved[id] == msg.sender)); ownerOf[id] = t; delete getApproved[id]; } }
 
-=== P26 prices mapping | ac:setPrice | gap
+=== P26 prices mapping | ac:setPrice@medium
 pragma solidity ^0.8.0;
 contract S { mapping(uint256 => uint256) public prices; mapping(uint256 => address) public buyer; function setPrice(uint256 id, uint256 p) external { prices[id] = p; } function buy(uint256 id) external payable { require(msg.value == prices[id]); buyer[id] = msg.sender; } }
 
@@ -223,7 +223,7 @@ contract F { address public owner; mapping(address => uint256) public contributi
 pragma solidity ^0.4.11;
 contract C { function go(address t) public { assembly { calldatacopy(0, 0, calldatasize) let r := callcode(gas, t, 0, 0, calldatasize, 0, 0) if iszero(r) { revert(0, 0) } } } }
 
-=== P51 multi check and stat | ac:setLimit | gap
+=== P51 multi check and stat | ac:setLimit@medium
 pragma solidity ^0.8.0;
 contract C { mapping(bytes32 => uint256) public limits; mapping(address => uint256) public calls; function setLimit(bytes32 k, uint256 v) external { calls[msg.sender]++; limits[k] = v; } }
 
@@ -335,7 +335,7 @@ contract A { bytes32 constant ADMIN = 0xb53127684a568b3173ae13b9f8a6016e243e63b6
 pragma solidity ^0.8.0;
 contract A { bytes32 constant ADMIN = 0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103; uint256 public fee; function _admin() internal view returns (address a) { assembly { a := sload(ADMIN) } } function setFee(uint256 f) external { require(msg.sender == _admin()); fee = f; } }
 
-=== K18c asm tload caller in block |  | gap
+=== K18c asm tload caller in block | ac:setFee@medium
 pragma solidity ^0.8.0;
 contract A { uint256 public fee; bytes32 constant S = keccak256("a"); function setFee(uint256 f) external { assembly { let o := sload(S.slot) } fee = f; } }
 

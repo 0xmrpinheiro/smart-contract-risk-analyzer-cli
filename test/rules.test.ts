@@ -338,6 +338,21 @@ function _check(address o, bytes32 w, bytes memory s) internal view { if (!Signa
 function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) external { _check(o, w, s); allowance[o][to] = x; } }`,
 		[],
 	],
+	[
+		"a fixed check, a stored switch or a call's result in assembly checks nobody",
+		"contract T { address owner; uint256 fee; bool paused; modifier onlyInitializing() { require(true); _; } receive() external payable {}\nfunction a(address o) external onlyInitializing { owner = o; }\nfunction b(uint256 f) external { assembly { if sload(paused.slot) { revert(0, 0) } log1(0, 0, caller()) } fee = f; }\nfunction c() external { assembly { if iszero(call(gas(), caller(), selfbalance(), 0, 0, 0, 0)) { revert(0, 0) } } }\nfunction d(uint256 f) external { assembly { let s := caller() if iszero(eq(s, sload(owner.slot))) { revert(0, 0) } } fee = f; } }",
+		["2:medium", "3:medium", "4:medium"],
+	],
+	[
+		"a count for the caller says nothing about who calls, and plural names",
+		"contract T { mapping(bytes32 => uint256) limits; mapping(address => uint256) calls; mapping(uint256 => uint256) prices;\nfunction a(bytes32 k, uint256 v) external { calls[msg.sender]++; limits[k] = v; }\nfunction b(uint256 id, uint256 p) external { prices[id] = p; } }",
+		["2:medium", "3:medium"],
+	],
+	[
+		"assembly that passes on the caller's payment, or takes from the caller's own record",
+		"contract T { mapping(address => uint256) b;\nfunction fwd(address to) external payable { assembly { if iszero(call(gas(), to, callvalue(), 0, 0, 0, 0)) { revert(0, 0) } } }\nfunction w(uint256 a) external { assembly { mstore(0, caller()) mstore(32, b.slot) let s := keccak256(0, 64) let v := sload(s) if lt(v, a) { revert(0, 0) } sstore(s, sub(v, a)) if iszero(call(gas(), caller(), a, 0, 0, 0, 0)) { revert(0, 0) } } } }",
+		[],
+	],
 ])
 
 table("unbounded-storage-loop", [

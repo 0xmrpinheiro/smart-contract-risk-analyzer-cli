@@ -1,4 +1,4 @@
-import { type ASTNode, type FunctionCall, unwrapParens, walkAst } from "./ast"
+import { type ASTNode, type FunctionCall, isAstNode, unwrapParens, walkAst } from "./ast"
 import { type ContractModel, resolveModifier } from "./contract-model"
 import {
 	NO_PROOF,
@@ -626,7 +626,8 @@ class EffectWalker {
 				this.effects.callerPays ||= !isTest || (truth !== undefined && allowsPayment(parent, truth))
 			}
 
-			if (node.type === "IndexAccess") {
+			// A count for the caller, such as `calls[msg.sender]++`, decides nothing.
+			if (node.type === "IndexAccess" && !isCount(node, parent)) {
 				this.effects.knowsCaller ||= Boolean(this.scope.slotOf(node)?.keys.some(isAccount))
 			}
 
@@ -649,14 +650,17 @@ class EffectWalker {
 		const readsCaller = names.has("caller")
 		// Storage that belongs to the caller is found by hashing the caller.
 		const hashesCaller = readsCaller && names.has("keccak256")
+		const callerCopies = copiesOfCaller(node)
 		let reverts = false
 
 		walkAst(node, ({ node: current }) => {
-			// Such as `if iszero(eq(caller(), sload(slot))) { revert(0, 0) }`.
+			// Such as `if iszero(eq(caller(), sload(slot))) { revert(0, 0) }`, or a lookup of a slot
+			// keyed by the caller. A test of a call's result or of a stored switch checks nobody.
 			if (current.type === "AssemblyIf") {
 				const tested = callNames(current.condition)
-				reverts ||=
-					(tested.has("caller") || tested.has("sload")) && callNames(current.body).has("revert")
+				const isCallerTest =
+					comparesCaller(current.condition, callerCopies) || (hashesCaller && tested.has("sload"))
+				reverts ||= isCallerTest && callNames(current.body).has("revert")
 			}
 
 			if (current.type === "AssemblyLocalDefinition" || current.type === "AssemblyAssignment") {
@@ -684,11 +688,20 @@ class EffectWalker {
 		if (name === "sstore" && args[1] && (variable || !hashesCaller)) {
 			const value = this.originInAssembly(args[1])
 			this.effects.writes.push({ variable, keys: [], operator: "=", value, isDecrease: false })
+		} else if (name === "sstore" && args[1]) {
+			// The caller's own record, found by hashing the caller. Taking from it, as
+			// `sstore(s, sub(v, a))` does, pays for what follows, as `b[msg.sender] -= a` would.
+			this.effects.knowsCaller = true
+			this.effects.callerPays ||= args[1].type === "AssemblyCall" && args[1].functionName === "sub"
 		}
 
 		const target = name === "call" ? toExpression(args[1]) : undefined
 		if (target) {
 			const sent = args[2]?.type === "AssemblyCall" ? args[2] : undefined
+			// `call(gas(), to, callvalue(), ..)` passes on what the caller paid, as `msg.value` does.
+			if (sent?.functionName === "callvalue") {
+				this.effects.callerPays = true
+			}
 			if (sent) {
 				const amount: Origin | undefined =
 					sent.functionName === "selfbalance"
@@ -793,7 +806,7 @@ class EffectWalker {
 			}
 
 			if (slot.keys.some(isAccount)) {
-				this.effects.knowsCaller = true
+				this.effects.knowsCaller ||= !isCount(target, node)
 				// Clearing a flag or a time stamp costs nothing.
 				const isAmount = ["-=", "--"].includes(operator) || Boolean(value?.origin.isDifference)
 				const name = `${slot.variable} ${slot.member ?? ""}`
@@ -1100,6 +1113,54 @@ function isOptional(node: ASTNode, ancestors: readonly ASTNode[]): boolean {
 	return false
 }
 
+/** `calls[msg.sender]++` or `points[msg.sender] += 1`: a number that only goes up by a fixed step. */
+function isCount(node: ASTNode, parent: ASTNode | null): boolean {
+	if (parent?.type === "UnaryOperation") {
+		return parent.operator === "++"
+	}
+	return (
+		parent?.type === "BinaryOperation" &&
+		parent.operator === "+=" &&
+		parent.left === node &&
+		unwrapParens(parent.right as ASTNode).type === "NumberLiteral"
+	)
+}
+
+/** Names that assembly sets to the caller: `let c := caller()`. */
+function copiesOfCaller(root: unknown): Set<string> {
+	const names = new Set<string>()
+	walkAst(root, ({ node }) => {
+		if (node.type !== "AssemblyLocalDefinition" && node.type !== "AssemblyAssignment") {
+			return
+		}
+		const value = node.expression as ASTNode | null
+		if (value?.type === "AssemblyCall" && value.functionName === "caller") {
+			for (const name of node.names as Array<ASTNode & { name?: string }>) {
+				names.add(name.name ?? "")
+			}
+		}
+	})
+	return names
+}
+
+/** `eq(caller(), x)`, `xor(c, x)` or `sub(x, caller())`, where c holds the caller. */
+function comparesCaller(condition: unknown, copies: Set<string>): boolean {
+	let found = false
+	walkAst(condition, ({ node }) => {
+		const isComparison =
+			node.type === "AssemblyCall" && ["eq", "xor", "sub"].includes(node.functionName)
+		found ||=
+			isComparison &&
+			(node.arguments as ASTNode[]).some(
+				(argument) =>
+					argument.type === "AssemblyCall" &&
+					argument.arguments.length === 0 &&
+					(argument.functionName === "caller" || copies.has(argument.functionName)),
+			)
+	})
+	return found
+}
+
 /** Simple assembly written as an expression: names, `caller()`, `eq(a, b)` and `iszero(..)`. */
 function toExpression(node: ASTNode | undefined): ASTNode | undefined {
 	if (node?.type !== "AssemblyCall") {
@@ -1149,10 +1210,18 @@ function allowsPayment(test: ASTNode | null, truth: boolean): boolean {
 function checksSomething(body: unknown): boolean {
 	let found = false
 	walkAst(body, ({ node }) => {
+		// `require(true)` checks nothing.
+		const isFixed = (condition: unknown): boolean =>
+			isAstNode(condition) && unwrapParens(condition).type === "BooleanLiteral"
+		const isCall = node.type === "FunctionCall" && node.expression.type === "Identifier"
+		const isFixedCheck =
+			isCall &&
+			["require", "assert"].includes(getCallName(node) ?? "") &&
+			isFixed(node.arguments[0])
 		found ||=
-			node.type === "IfStatement" ||
+			(node.type === "IfStatement" && !isFixed(node.condition)) ||
 			node.type === "InlineAssemblyStatement" ||
-			(node.type === "FunctionCall" && node.expression.type === "Identifier")
+			(isCall && !isFixedCheck)
 	})
 	return found
 }

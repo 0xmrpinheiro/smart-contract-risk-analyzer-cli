@@ -17,7 +17,7 @@ Findings with `low` confidence never change the exit code.
 - Moving funds or balances of an account that the caller chooses, sending the contract's funds to whoever calls, and minting.
 - A low-level call or `delegatecall` to an address the caller chooses, or a `selfdestruct` that anyone can reach.
 - An `_authorizeUpgrade` that checks nothing.
-- Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing, or a signature that is not compared with a stored signer.
+- Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing or only `require(true)`, an inline assembly test of a call's result or of a stored switch, or a signature that is not compared with a stored signer.
 - When it is less sure, for example when only some paths have a check, or a sensitive call such as `_mint` goes to a base contract whose code was not found, the finding is low with low confidence.
 
 ## What it does not flag
