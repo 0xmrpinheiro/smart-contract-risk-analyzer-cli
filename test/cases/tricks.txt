@@ -162,7 +162,7 @@ contract L { address[] public users; mapping(address => uint256) public pts; uin
 pragma solidity ^0.8.0;
 contract L { address[] public users; mapping(address => uint256) public pts; uint256 public cursor; function join() external { users.push(msg.sender); } function pay() external { uint256 c = cursor; while (c < users.length && gasleft() > 50000) { pts[users[c]] += 1; c++; } cursor = c; } }
 
-=== P36 loop fixed enum mask |  | gap
+=== P36 loop fixed enum mask |
 pragma solidity ^0.8.0;
 contract L { uint256 public constant MAX_TOKENS = 8; address[] public tokens; mapping(address => uint256) public acc; address immutable admin = msg.sender; function addToken(address t) external { require(msg.sender == admin); require(tokens.length < MAX_TOKENS, "max"); tokens.push(t); } function poke() external { for (uint256 i; i < tokens.length; ++i) acc[tokens[i]] = block.timestamp; } }
 

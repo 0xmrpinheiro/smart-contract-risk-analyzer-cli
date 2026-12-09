@@ -407,7 +407,8 @@ Some rules rely on names, because source code alone does not say who is trusted:
 - When the code of a modifier or a base contract is missing, names such as `onlyOwner`
   or `_checkRole` count as access checks. The names `nonReentrant`,
   `initializer` and `onlyInitializing` count even when the code is there: the first has to
-  write something, the second to check and write something, the third to check something.
+  write something other than a counter it never checks, the second to check and write
+  something, the third to check something.
 - Names such as `owner`, `roles` or `balances` help decide how serious a finding is, and
   whether there is one.
 - A list that anyone can join still counts as a check. So does a check of the caller against

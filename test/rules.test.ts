@@ -525,6 +525,11 @@ table("external-call-before-state-update", [
 		["2"],
 	],
 	[
+		"a lock by name that only counts, and one that counts and checks",
+		`contract T { ${LEDGER} uint256 n; modifier nonReentrant() { n++; _; } modifier noReentrancy() { n += 1; uint256 local = n; _; require(local == n); }\nfunction f() external nonReentrant {\n(bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; }\nfunction g() external noReentrancy { (bool ok, ) = msg.sender.call(""); require(ok); balances[msg.sender] = 0; } }`,
+		["3"],
+	],
+	[
 		"a helper that calls, and a helper that writes",
 		`contract T { ${LEDGER} function pay() internal { (bool ok, ) = msg.sender.call(""); require(ok); } function clear() internal { balances[msg.sender] = 0; }\nfunction f() external {\npay(); balances[msg.sender] = 0; }\nfunction g() external {\n(bool ok, ) = msg.sender.call(""); require(ok); clear(); } }`,
 		["3", "5"],
@@ -569,6 +574,11 @@ table("unbounded-storage-loop", [
 		"fixed limits",
 		"contract T { bool paused; uint256 cursor; uint256 first; address[] list; function f(uint256[] calldata x) external { for (uint256 i; i < 10 && !paused; i++) {} for (uint256 i = cursor; i < cursor + 50; i++) {} for (uint256 i = first; i < 10; i++) {} for (uint256 i; i < x.length; i++) { x[i]; } } }",
 		[],
+	],
+	[
+		"lists whose every push checks a fixed cap",
+		"contract T { uint256 constant MAX = 8; address[] a; address[] b; address[] c; mapping(address => uint256) acc;\nfunction addA(address t) external { require(a.length < MAX); a.push(t); }\nfunction addB(address t) external { if (b.length >= MAX) revert(); b.push(t); }\nfunction addC(address t) external { require(c.length < MAX); c.push(t); } function addMore(address t) external { c.push(t); }\nfunction f() external { for (uint256 i; i < a.length; i++) acc[a[i]] = 1; for (uint256 i; i < b.length; i++) acc[b[i]] = 1; }\nfunction g() external {\nfor (uint256 i; i < c.length; i++) acc[c[i]] = 1; } }",
+		["7"],
 	],
 ])
 

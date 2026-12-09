@@ -19,6 +19,7 @@ Findings with `low` confidence never change the exit code.
 ## What it does not flag
 
 - Loops with a fixed number of rounds, or over a fixed-size or constant array.
+- Loops over a stored list whose every push first checks a fixed cap, such as `require(tokens.length < MAX_TOKENS)`.
 - Loops over arrays the caller passes in.
 - Loops with a second, fixed limit, such as `i < list.length && i < 50`, or a `gasleft()` check.
 - Binary searches and other loops that need few rounds.

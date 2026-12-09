@@ -298,7 +298,7 @@ pragma solidity ^0.8.20;
 abstract contract Base { function _impl() internal view virtual returns (address); function _auth() internal virtual; function go(bytes calldata d) external { _auth(); (bool ok, ) = _impl().delegatecall(d); require(ok); } }
 contract Kid is Base { address public i; function set(address x) external { i = x; } function _impl() internal view override returns (address) { return i; } function _auth() internal override {} }
 
-=== Pl1 nonReentrant that locks nothing but counts | re:w | gap
+=== Pl1 nonReentrant that locks nothing but counts | re:w@medium
 pragma solidity ^0.8.20;
 contract A { uint256 n; mapping(address => uint256) b; modifier nonReentrant() { n++; _; } function put() external payable { b[msg.sender] += msg.value; }
 function w() external nonReentrant { uint256 v = b[msg.sender]; (bool ok, ) = msg.sender.call{value: v}(""); require(ok); b[msg.sender] = 0; } }
