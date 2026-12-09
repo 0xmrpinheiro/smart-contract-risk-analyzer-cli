@@ -278,8 +278,18 @@ function dropApproved(effects: Effects, approved: string[]): void {
 			isFree(amount) ||
 			![recipient, source, amount].some(isApproved),
 	)
+	// `_timestamps[id] = DONE` or `delete queued[id]`, where id is a hash of approved values:
+	// the record of the approved operation itself.
+	// Not `members[account] = false` after `hasRole(role, account)`: that list is not a record of
+	// one operation.
+	const isOperation = (key: Origin): boolean =>
+		key.madeOf !== undefined &&
+		key.madeOf.length > 0 &&
+		key.madeOf.every((id) => approved.some((part) => id === part || id.startsWith(`${part}.`)))
 	effects.writes = effects.writes.filter(
-		({ keys, value }) => !isApproved(value) || keys.some((key) => isFree(key)),
+		({ keys, value }) =>
+			!(keys.length > 0 && keys.every(isOperation) && !isFree(value)) &&
+			(!isApproved(value) || keys.some((key) => isFree(key))),
 	)
 }
 

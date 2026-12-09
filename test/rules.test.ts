@@ -379,6 +379,16 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["5:medium"],
 	],
 	[
+		"an operation that is ready, read through a helper that returns its state",
+		"contract T { enum State { Unset, Ready } mapping(bytes32 => uint256) private _timestamps;\nfunction _state(bytes32 id) internal view returns (State) { uint256 t = _timestamps[id]; if (t == 0) { return State.Unset; } return State.Ready; }\nfunction execute(address target, bytes calldata data) external { bytes32 id = keccak256(abi.encode(target, data)); require(_state(id) == State.Ready); _timestamps[id] = 1; (bool ok, ) = target.call(data); require(ok); }\nfunction execute2(address target, bytes calldata data) external { bytes32 id = keccak256(abi.encode(data)); require(_state(id) == State.Ready); (bool ok, ) = target.call(data); require(ok); } }",
+		["4:medium"],
+	],
+	[
+		"the record of a queued operation, cleared when it runs",
+		"contract T { mapping(bytes32 => bool) queued;\nfunction exec(address t, bytes calldata d) external { bytes32 h = keccak256(abi.encode(t, d)); require(queued[h]); delete queued[h]; (bool s, ) = t.call(d); require(s); }\nfunction exec2(address t, bytes calldata d, bytes32 other) external { bytes32 h = keccak256(abi.encode(t, d)); require(queued[h]); delete queued[other]; (bool s, ) = t.call(d); require(s); } }",
+		["3:low"],
+	],
+	[
 		"an operation that the caller scheduled",
 		"contract T { struct S { uint48 timepoint; } mapping(bytes32 => S) schedules; uint256 fee;\nfunction f(uint256 x) external { require(schedules[keccak256(abi.encode(msg.sender, msg.data))].timepoint != 0); fee = x; }\nfunction g(uint256 x) external { require(schedules[keccak256(abi.encode(msg.data))].timepoint != 0); fee = x; } }",
 		["3:medium"],

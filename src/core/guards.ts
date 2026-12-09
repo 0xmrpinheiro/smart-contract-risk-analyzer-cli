@@ -23,6 +23,8 @@ const GUARDED: Proof = { guarded: true, callerNames: [] }
 const VALUE_NAME_RE =
 	/bal|allowance|allowed$|amount|deposit|stake|share|nonce|time|last|count|claim|vote|credit|debt|reward|point|contribut|donat|spent|paid/i
 const AUTHORITY_WORD_RE = /(owner|role|auth|admin|access|only|cancall|approved|permission)(?!less)/i
+/** When a queued operation may run, such as `_timestamps[id]`: a record of the operation. */
+const SCHEDULE_NAME_RE = /time|eta|ready|queue|schedul/i
 /** Who holds an item, such as `ownerOf[id]`. */
 const ITEM_OWNER_RE = /^_*(owner|holder|staker|depositor)(s|Of)?$/i
 const LOOKUP_NAME_RE = /^_*(contains|has|is|can)(?=[A-Z_]|$)/
@@ -165,7 +167,12 @@ function approvedBy(node: ASTNode, scope: Scope, depth = 0): Proof {
 		slot !== undefined &&
 		ITEM_OWNER_RE.test(slot.variable) &&
 		slot.keys.every((key) => !key.isAddress && !isAccount(key))
-	if (slot && slot.keys.length > 0 && !VALUE_NAME_RE.test(slot.variable) && !isItemOwner) {
+	// `_timestamps[id]` where id is a hash of the operation
+	const isSchedule =
+		SCHEDULE_NAME_RE.test(slot?.variable ?? "") &&
+		Boolean(slot?.keys.every((key) => key.madeOf && key.madeOf.length > 0))
+	const isValue = VALUE_NAME_RE.test(slot?.variable ?? "") && !isSchedule
+	if (slot && slot.keys.length > 0 && !isValue && !isItemOwner) {
 		const index = current.type === "IndexAccess" ? pathOf(current.index as ASTNode) : undefined
 		// `_schedules[hashOperation(msg.sender, target, data)]`: someone approved this caller.
 		const namesCaller = slot.keys.some((key) => key.kind === "call" && key.isForCaller)
@@ -182,6 +189,13 @@ function approvedBy(node: ASTNode, scope: Scope, depth = 0): Proof {
 		return initial ? approvedBy(initial, from ?? scope, depth + 1) : NO_PROOF
 	}
 
+	// `getTimestamp(id)` that returns `_timestamps[id]`
+	const returned =
+		current.type === "FunctionCall" && depth < 4 ? scope.returnedBy(current) : undefined
+	if (returned) {
+		return approvedBy(returned.expression, returned.scope, depth + 1)
+	}
+
 	// `operation.ready` of a stored struct
 	return current.type === "MemberAccess" && !slot && depth < 4
 		? approvedBy(current.expression as ASTNode, scope, depth + 1)
@@ -189,8 +203,21 @@ function approvedBy(node: ASTNode, scope: Scope, depth = 0): Proof {
 }
 
 /** The same for a lookup by hash, such as `votes[id] >= quorum`. */
-function approvedByHash(node: ASTNode, scope: Scope): Proof {
-	const slot = scope.slotOf(unwrapParens(node))
+function approvedByHash(node: ASTNode, scope: Scope, depth = 0): Proof {
+	const current = unwrapParens(node)
+	// `getTimestamp(id) > 1`, or a copy of the stored value
+	const returned =
+		current.type === "FunctionCall" && depth < 4 ? scope.returnedBy(current) : undefined
+	if (returned) {
+		return approvedByHash(returned.expression, returned.scope, depth + 1)
+	}
+	const { initial, from } =
+		current.type === "Identifier" ? (scope.locals.get(current.name) ?? {}) : {}
+	if (initial && depth < 4) {
+		return approvedByHash(initial, from ?? scope, depth + 1)
+	}
+
+	const slot = scope.slotOf(current)
 	const approved = slot?.keys.flatMap((key) => key.madeOf ?? []) ?? []
 	return { ...NO_PROOF, approved }
 }
@@ -215,6 +242,14 @@ function readEquality(
 	}
 
 	for (const [side, other] of [sides, [sides[1], sides[0]]]) {
+		// `getOperationState(id) == OperationState.Ready`: what holds where the helper returns it.
+		if (equal && side.type === "FunctionCall" && isNamedConstant(other, scope)) {
+			const returns = readReturns(side, scope, fuel, undefined, other)
+			if (returns?.proof.guarded || returns?.proof.approved?.length) {
+				return { ...returns.proof, callerNames: [] }
+			}
+		}
+
 		const account = scope.originOf(side)
 		const path = pathOf(side)
 		if (equal && path && account.kind === "param" && scope.originOf(other).kind === "state") {
@@ -373,6 +408,7 @@ function readReturns(
 	scope: Scope,
 	fuel: { left: number },
 	index?: number,
+	expected?: ASTNode,
 ): { proof: Proof; parameters: Array<{ name: string }>; checksSome: boolean } | undefined {
 	const call = scope.depth < MAX_HELPER_DEPTH ? scope.resolve(node) : undefined
 	const body = call?.target.fn.node.body
@@ -393,6 +429,15 @@ function readReturns(
 	// A result that cannot be read may be true.
 	const add = (known: Proof, returned: ASTNode): void => {
 		const value = resultOf(returned, index)
+		// Only the paths that return the expected value, such as `OperationState.Ready`.
+		if (expected) {
+			const isOther =
+				value !== undefined && isNamedConstant(value, inner) && pathOf(value) !== pathOf(expected)
+			if (!isOther) {
+				proofs.push(known)
+			}
+			return
+		}
 		if (value) {
 			addValue(known, value)
 		} else {
@@ -460,6 +505,15 @@ function readReturns(
 	run(body, NO_PROOF)
 	const proof = proofs.length > 0 ? proofs.reduce(either) : NO_PROOF
 	return { proof, parameters: fn.parameters, checksSome: proofs.some(({ guarded }) => guarded) }
+}
+
+/** An enum member such as `OperationState.Ready`, or a named constant. */
+function isNamedConstant(node: ASTNode, scope: Scope): boolean {
+	const current = unwrapParens(node)
+	if (current.type === "MemberAccess") {
+		return current.expression.type === "Identifier" && /^[A-Z]/.test(current.expression.name)
+	}
+	return current.type === "Identifier" && scope.originOf(current).kind === "constant"
 }
 
 /** The value of `return (a, b)` that a call's result at `index` gets; the whole value without one. */
