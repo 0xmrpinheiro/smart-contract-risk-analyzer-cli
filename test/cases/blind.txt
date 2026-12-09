@@ -1601,7 +1601,7 @@ contract Medianizer {
     }
 }
 
-=== C52 |  | gap
+=== C52 |
 pragma solidity >=0.5.12;
 contract VatLite {
     mapping (address => uint) public wards; mapping(address => mapping (address => uint)) public can;

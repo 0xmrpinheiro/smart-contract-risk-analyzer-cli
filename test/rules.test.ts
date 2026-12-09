@@ -379,6 +379,11 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["5:medium"],
 	],
 	[
+		"a check passed to a helper that only joins what it is given",
+		"contract T { mapping(address => mapping(address => uint256)) can; mapping(address => uint256) dai;\nfunction either(bool x, bool y) internal pure returns (bool z) { assembly { z := or(x, y) } }\nfunction wish(address bit, address usr) internal view returns (bool) { return either(bit == usr, can[bit][usr] == 1); }\nfunction move(address src, address dst, uint256 rad) external { require(wish(src, msg.sender)); dai[src] -= rad; dai[dst] += rad; }\nfunction move2(address src, address dst, uint256 rad) external { require(either(src == dst, can[src][dst] == 1)); dai[src] -= rad; dai[dst] += rad; } }",
+		["5:medium"],
+	],
+	[
 		"an allowance of the caller kept in a transient slot that SlotDerivation derives",
 		"library SlotDerivation { function deriveMapping(bytes32 slot, address key) internal pure returns (bytes32 r) { assembly { mstore(0, key) mstore(32, slot) r := keccak256(0, 64) } } }\nlibrary TransientSlot { type Uint256Slot is bytes32; function asUint256(bytes32 s) internal pure returns (Uint256Slot) { return Uint256Slot.wrap(s); } function tload(Uint256Slot s) internal view returns (uint256 v) { assembly { v := tload(s) } } }\ncontract T { using SlotDerivation for bytes32; using TransientSlot for bytes32; using TransientSlot for TransientSlot.Uint256Slot; bytes32 constant SLOT = bytes32(uint256(1)); mapping(address => uint256) bal; mapping(address => mapping(address => uint256)) allowed;\nfunction _temp(address o, address s) private view returns (uint256) { return SLOT.deriveMapping(o).deriveMapping(s).asUint256().tload(); }\nfunction f(address from, uint256 v) external { if (_temp(from, msg.sender) != type(uint256).max) { allowed[from][msg.sender] -= v; } bal[from] -= v; bal[msg.sender] += v; }\nfunction g(address from, uint256 v) external { if (_temp(from, from) != type(uint256).max) { allowed[from][msg.sender] -= v; } bal[from] -= v; bal[msg.sender] += v; } }",
 		["6:medium"],

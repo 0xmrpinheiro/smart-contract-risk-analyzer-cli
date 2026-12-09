@@ -363,6 +363,11 @@ function readCall(
 	const name = getCallName(node) ?? ""
 	const args = node.arguments as ASTNode[]
 	const hasAccount = (): boolean => args.some((argument) => isAccount(scope.originOf(argument)))
+	const combined = index === undefined ? readCombination(node, truth, scope, fuel) : undefined
+	if (combined) {
+		return combined
+	}
+
 	const returned = scope.returnedBy(node)
 	const value = returned && resultOf(returned.expression, index)
 	const inner = returned
@@ -411,6 +416,86 @@ function readCall(
 	}
 
 	return isProofCall(node) ? readProof(node, scope) : NO_PROOF
+}
+
+/**
+ * `either(src == msg.sender, can[src][msg.sender] == 1)` of a helper that only joins what it is
+ * given, as `return x || y;` or `assembly { z := or(x, y) }` does: what the arguments prove here.
+ */
+function readCombination(
+	node: FunctionCall,
+	truth: boolean,
+	scope: Scope,
+	fuel: { left: number },
+): Proof | undefined {
+	const fn = scope.depth < MAX_HELPER_DEPTH ? scope.resolve(node)?.target.fn : undefined
+	const body = fn?.node.body
+	const statement = body?.statements.length === 1 ? (body.statements[0] as ASTNode) : undefined
+	if (!fn || !statement) {
+		return undefined
+	}
+
+	const result = fn.returns[0]
+	let value: ASTNode | undefined
+	if (statement.type === "ReturnStatement") {
+		value = statement.expression as ASTNode | undefined
+	} else if (
+		statement.type === "ExpressionStatement" &&
+		statement.expression?.type === "BinaryOperation" &&
+		statement.expression.operator === "=" &&
+		statement.expression.left.type === "Identifier" &&
+		statement.expression.left.name === result
+	) {
+		value = statement.expression.right as ASTNode
+	} else if (statement.type === "InlineAssemblyStatement") {
+		const [operation, ...rest] = statement.body.operations as ASTNode[]
+		const isResult =
+			rest.length === 0 &&
+			operation?.type === "AssemblyAssignment" &&
+			operation.names.length === 1 &&
+			operation.names[0].type === "Identifier" &&
+			operation.names[0].name === result
+		value = isResult ? (operation.expression as ASTNode) : undefined
+	}
+
+	const names = fn.parameters.map((parameter) => parameter.name)
+	const read = (expression: ASTNode, holds: boolean): Proof | undefined => {
+		const current = unwrapParens(expression)
+		const name =
+			current.type === "Identifier"
+				? current.name
+				: current.type === "AssemblyCall" && current.arguments.length === 0
+					? current.functionName
+					: undefined
+		if (name !== undefined) {
+			const argument = node.arguments[names.indexOf(name)] as ASTNode | undefined
+			return names.includes(name) && argument ? readGuard(argument, holds, scope, fuel) : undefined
+		}
+
+		const isNot =
+			(current.type === "UnaryOperation" && current.operator === "!") ||
+			(current.type === "AssemblyCall" && current.functionName === "iszero")
+		if (isNot) {
+			const inner = current.type === "UnaryOperation" ? current.subExpression : current.arguments[0]
+			return inner ? read(inner as ASTNode, !holds) : undefined
+		}
+
+		const joint =
+			current.type === "BinaryOperation" && ["&&", "||"].includes(current.operator)
+				? { isAnd: current.operator === "&&", parts: [current.left, current.right] }
+				: current.type === "AssemblyCall" &&
+						["and", "or"].includes(current.functionName) &&
+						current.arguments.length === 2
+					? { isAnd: current.functionName === "and", parts: current.arguments }
+					: undefined
+		if (!joint) {
+			return undefined
+		}
+		const [left, right] = joint.parts.map((part) => read(part as ASTNode, holds))
+		return left && right ? (joint.isAnd === holds ? both : either)(left, right) : undefined
+	}
+
+	return value ? read(value, truth) : undefined
 }
 
 /** What must hold for a longer helper function to return true. */

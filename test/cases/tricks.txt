@@ -207,7 +207,7 @@ pragma solidity ^0.8.0;
 interface IERC20 { function transfer(address,uint256) external returns(bool); }
 contract C { IERC20 immutable t; mapping(address => uint256) public rewards; constructor(IERC20 x) { t = x; } function claim(address user) external { uint256 r = rewards[user]; rewards[user] = 0; require(t.transfer(msg.sender, r)); } }
 
-=== P47 asm either wish |  | gap
+=== P47 asm either wish |
 pragma solidity ^0.8.0;
 contract V { mapping(address => mapping(address => uint256)) public can; mapping(address => uint256) public dai; function either(bool x, bool y) internal pure returns (bool z) { z = x || y; } function move(address s, address d, uint256 w) external { require(either(s == msg.sender, can[s][msg.sender] == 1)); dai[s] -= w; dai[d] += w; } }
 
