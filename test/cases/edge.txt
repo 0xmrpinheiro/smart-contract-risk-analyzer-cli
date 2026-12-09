@@ -62,7 +62,7 @@ contract V { address owner; modifier initializer(){ _; } function initialize(add
 pragma solidity ^0.8.0;
 contract V { address owner; modifier onlyInitializing(){ require(true); _; } function reinit(address o) external onlyInitializing { owner=o; } }
 
-=== f16 burn others NFT by id with unresolved base | ~ac:burn@low
+=== f16 burn others NFT by id with unresolved base | ac:burn@medium
 pragma solidity ^0.8.0;
 import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 contract N is ERC721 { constructor() ERC721("a","b") {} function burn(uint id) external { _burn(id); } function burn2(uint id) external { require(_isAuthorized(ownerOf(id),msg.sender,id)); _burn(id); } function burn3(uint id) external { require(_isApprovedOrOwner(_msgSender(),id)); _burn(id); } function burn4(uint id) external { require(ownerOf(id)==msg.sender); _burn(id); } }

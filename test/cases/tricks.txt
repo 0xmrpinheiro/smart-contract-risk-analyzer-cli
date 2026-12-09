@@ -113,7 +113,7 @@ contract P { mapping(address => bool) public paid; receive() external payable {}
 pragma solidity ^0.8.0;
 contract O { struct Ord { address maker; uint256 amt; } mapping(uint256 => Ord) public orders; mapping(address => uint256) public cancels; uint256 n; function place() external payable { orders[++n] = Ord(msg.sender, msg.value); } function cancel(uint256 id) external { Ord storage o = orders[id]; uint256 a = o.amt; require(a > 0); o.amt = 0; cancels[msg.sender]++; payable(msg.sender).transfer(a); } }
 
-=== P25 nft approve no check | ac:approve | gap
+=== P25 nft approve no check | ac:approve@medium
 pragma solidity ^0.8.0;
 contract N { mapping(uint256 => address) public ownerOf; mapping(uint256 => address) public getApproved; function approve(address s, uint256 id) external { require(ownerOf[id] != address(0)); getApproved[id] = s; } function transferFrom(address f, address t, uint256 id) external { require(ownerOf[id] == f && (msg.sender == f || getApproved[id] == msg.sender)); ownerOf[id] = t; delete getApproved[id]; } }
 

@@ -18,7 +18,7 @@ Findings with `low` confidence never change the exit code.
 - A low-level call or `delegatecall` to an address the caller chooses, or a `selfdestruct` that anyone can reach.
 - An `_authorizeUpgrade` that checks nothing.
 - Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing or only `require(true)`, an inline assembly test of a call's result or of a stored switch, or a signature that is not compared with a stored signer.
-- When it is less sure, for example when only some paths have a check, or a sensitive call such as `_mint` goes to a base contract whose code was not found, the finding is low with low confidence.
+- When it is less sure, for example when only some paths have a check, or a sensitive call such as `_setFee` goes to a base contract whose code was not found, the finding is low with low confidence. `_mint` and `_burn` of a missing standard token base, such as OpenZeppelin's or Solmate's `ERC20`, `ERC721` or `ERC1155`, are reported as usual.
 
 ## What it does not flag
 

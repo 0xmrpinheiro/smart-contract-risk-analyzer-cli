@@ -15,7 +15,7 @@ contract FeeToken is ERC20, Ownable {
     }
 }
 
-=== B02 | ac:mint | gap
+=== B02 | ac:mint@medium
 pragma solidity ^0.8.20;
 import {ERC20} from "solmate/tokens/ERC20.sol";
 contract RewardToken is ERC20("Reward", "RWD", 18) {
@@ -260,7 +260,7 @@ contract AdminProxy is ProxyStorage {
     function implementation() external view returns (address) { return _impl; }
 }
 
-=== B19 | ac:unstake | gap
+=== B19 | ac:unstake@medium
 pragma solidity ^0.8.20;
 interface IERC721 { function transferFrom(address, address, uint256) external; }
 contract NFTStaking {
@@ -901,7 +901,7 @@ contract TimelockLite {
     }
 }
 
-=== B63 | ac:burnFrom | gap
+=== B63 | ac:burnFrom@medium
 pragma solidity ^0.8.20;
 import "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 contract Burny is ERC20 {

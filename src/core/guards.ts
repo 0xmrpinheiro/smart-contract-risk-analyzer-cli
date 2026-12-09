@@ -23,6 +23,8 @@ const GUARDED: Proof = { guarded: true, callerNames: [] }
 const VALUE_NAME_RE =
 	/bal|allowance|allowed$|amount|deposit|stake|share|nonce|time|last|count|claim|vote|credit|debt|reward|point|contribut|donat|spent|paid/i
 const AUTHORITY_WORD_RE = /(owner|role|auth|admin|access|only|cancall|approved|permission)(?!less)/i
+/** Who holds an item, such as `ownerOf[id]`. */
+const ITEM_OWNER_RE = /^_*(owner|holder|staker|depositor)(s|Of)?$/i
 const LOOKUP_NAME_RE = /^_*(contains|has|is|can)(?=[A-Z_]|$)/
 const OTHER_LOOKUP_RE =
 	/contract|block|black|paus|frozen|freez|ban|sanction|exclu|human|eoa|empty|zero|claim|vote/i
@@ -154,7 +156,12 @@ function approvedBy(node: ASTNode, scope: Scope, depth = 0): Proof {
 	const current = unwrapParens(node)
 	const slot = scope.slotOf(current)
 
-	if (slot && slot.keys.length > 0 && !VALUE_NAME_RE.test(slot.variable)) {
+	// `ownerOf[id] != address(0)` only says that the item exists, and anyone may own one.
+	const isItemOwner =
+		slot !== undefined &&
+		ITEM_OWNER_RE.test(slot.variable) &&
+		slot.keys.every((key) => !key.isAddress && !isAccount(key))
+	if (slot && slot.keys.length > 0 && !VALUE_NAME_RE.test(slot.variable) && !isItemOwner) {
 		const index = current.type === "IndexAccess" ? pathOf(current.index as ASTNode) : undefined
 		return {
 			...NO_PROOF,

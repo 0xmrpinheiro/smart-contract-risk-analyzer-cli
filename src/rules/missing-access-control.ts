@@ -15,7 +15,7 @@ const SENSITIVE_STATE_RE =
 	/^_*(owner|admin|guardian|govern(or|ance)|operator|minter|authority|implementation|treasury|paused|pauser|contractOwner|manager|controller|creator|deployer|oracle)$/i
 /** Stored lists of people with special rights or limits. */
 const AUTHORITY_STATE_RE =
-	/(admin|owner|minter|operator|role|authori[sz]ed|whitelist|allowlist|keeper|guardian|governor|manager|signer|validator|trusted|exclu|exempt|frozen|freez|blacklist|blocklist|blocked|approvals?$)/i
+	/(admin|owner|minter|operator|role|authori[sz]ed|whitelist|allowlist|keeper|guardian|governor|manager|signer|validator|trusted|exclu|exempt|frozen|freez|blacklist|blocklist|blocked|approvals?$|approved)/i
 /** Lists that anyone may join for themselves, but where adding someone else grants a right. */
 const MEMBER_STATE_RE = /(member|(^|\s)_*has(\s|$))/i
 const SWITCH_STATE_RE = /(enabled|active|paused|live|finished|frozen|open)$/i
@@ -23,6 +23,9 @@ const CREDIT_STATE_RE = /(bal|share|credit|point|reward)/i
 const LIMIT_STATE_RE = /(cap|limit|max|min|fee|price|rate)s?$/i
 const SENSITIVE_NAME_RE =
 	/^_*(safe)?(mint|burn|withdraw|sweep|rescue|pause|unpause|upgrade|set|update|destroy|transferOwnership|grantRole|revokeRole)/i
+/** Standard token bases from OpenZeppelin and Solmate, whose code may not be in the files given. */
+const TOKEN_BASE_RE = /^ERC(20|721|1155|4626|6909)(Upgradeable)?$/
+const TOKEN_CALL_RE = /^_(safe)?(mint|burn)$/
 
 interface Problem {
 	reason: string
@@ -49,7 +52,7 @@ export const missingAccessControlRule: RuleDefinition = {
 			"A low-level call or `delegatecall` to an address the caller chooses, or a `selfdestruct` that anyone can reach.",
 			"An `_authorizeUpgrade` that checks nothing.",
 			"Checks that do not limit the caller count as missing: `whenNotPaused`, a check against a parameter, zero or `tx.origin`, a modifier whose code checks nothing or only `require(true)`, an inline assembly test of a call's result or of a stored switch, or a signature that is not compared with a stored signer.",
-			"When it is less sure, for example when only some paths have a check, or a sensitive call such as `_mint` goes to a base contract whose code was not found, the finding is low with low confidence.",
+			"When it is less sure, for example when only some paths have a check, or a sensitive call such as `_setFee` goes to a base contract whose code was not found, the finding is low with low confidence. `_mint` and `_burn` of a missing standard token base, such as OpenZeppelin's or Solmate's `ERC20`, `ERC721` or `ERC1155`, are reported as usual.",
 		],
 		ignores: [
 			"Functions with an access check, such as `require(msg.sender == owner)`, `onlyOwner`, a role check, or a valid signature or proof.",
@@ -184,11 +187,13 @@ function findProblems(target: FunctionTarget, effects: Effects): Problem[] {
 		({ name, args }) =>
 			SENSITIVE_NAME_RE.test(name) && !args.some((origin) => origin.kind === "caller"),
 	)
-	if (hidden && target.model && target.model.unresolvedBases.length > 0) {
-		add(
-			`calls ${hidden.name}, whose code in ${target.model.unresolvedBases.join(", ")} was not found`,
-			HINT,
-		)
+	const bases = target.model?.unresolvedBases ?? []
+	// `_mint` and `_burn` of a standard token do what their names say, even when its code is missing.
+	const token = bases.find((base) => TOKEN_BASE_RE.test(base))
+	if (hidden && token && TOKEN_CALL_RE.test(hidden.name)) {
+		add(`calls ${hidden.name} of ${token}, which changes token balances`)
+	} else if (hidden && bases.length > 0) {
+		add(`calls ${hidden.name}, whose code in ${bases.join(", ")} was not found`, HINT)
 	}
 
 	return problems

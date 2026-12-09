@@ -498,7 +498,7 @@ contract AC { struct RoleData { mapping(address => bool) hasRole; bytes32 adminR
 pragma solidity ^0.8.20;
 contract T { mapping(address => mapping(address => uint256)) public allowance; function approveFor(address o, address s, uint256 v) external { allowance[o][s] = v; } }
 
-=== Qg3 approve any token of others | ac:approve | gap
+=== Qg3 approve any token of others | ac:approve@medium
 pragma solidity ^0.8.20;
 contract T { mapping(uint256 => address) public getApproved; mapping(uint256 => address) public ownerOf; function approve(address s, uint256 id) external { require(ownerOf[id] != address(0)); getApproved[id] = s; } }
 

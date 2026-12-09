@@ -359,6 +359,16 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["3:low"],
 	],
 	[
+		"mint and burn of a missing standard token, and approvals for items that only exist",
+		'import "@openzeppelin/contracts/token/ERC20/ERC20.sol";\ncontract T is ERC20 { mapping(uint256 => address) public ownerOf; mapping(uint256 => address) public getApproved;\nfunction mint(address to, uint256 a) external { _mint(to, a); }\nfunction burnFrom(address who, uint256 a) external { _burn(who, a); }\nfunction approve(address s, uint256 id) external { require(ownerOf[id] != address(0)); getApproved[id] = s; }\nfunction burn(uint256 a) external { _burn(msg.sender, a); } }',
+		["3:medium", "4:medium", "5:medium"],
+	],
+	[
+		"taking back any staked item",
+		"interface IERC721 { function transferFrom(address, address, uint256) external; }\ncontract T { IERC721 nft; mapping(uint256 => address) public ownerOf;\nfunction stake(uint256 id) external { ownerOf[id] = msg.sender; nft.transferFrom(msg.sender, address(this), id); }\nfunction unstake(uint256 id) external { require(ownerOf[id] != address(0)); delete ownerOf[id]; nft.transferFrom(address(this), msg.sender, id); } }",
+		["4:medium"],
+	],
+	[
 		"assembly that passes on the caller's payment, or takes from the caller's own record",
 		"contract T { mapping(address => uint256) b;\nfunction fwd(address to) external payable { assembly { if iszero(call(gas(), to, callvalue(), 0, 0, 0, 0)) { revert(0, 0) } } }\nfunction w(uint256 a) external { assembly { mstore(0, caller()) mstore(32, b.slot) let s := keccak256(0, 64) let v := sload(s) if lt(v, a) { revert(0, 0) } sstore(s, sub(v, a)) if iszero(call(gas(), caller(), a, 0, 0, 0, 0)) { revert(0, 0) } } } }",
 		[],
