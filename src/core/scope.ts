@@ -31,6 +31,8 @@ export interface Origin {
 	includesParam?: boolean
 	/** Read from what is stored for the caller. */
 	isCallerRecord?: boolean
+	/** The variable of a record read at a key the caller chose, such as `orders` in `orders[id].amt`. */
+	chosenRecord?: string
 	/** The same for every use of one parameter, or of one part of it. */
 	id?: string
 	/** Ids of the values that were hashed or passed to make this one. */
@@ -390,7 +392,9 @@ export class Scope {
 		const slot = this.slotOf(node)
 		if (slot) {
 			const isCallerRecord = slot.keys.some(isAccount)
-			return { kind: "state", isCallerRecord, id: path && `stored ${path}` }
+			const isChosen = slot.variable && slot.keys.some((key) => key.kind === "param")
+			const chosenRecord = isChosen ? slot.variable : undefined
+			return { kind: "state", isCallerRecord, chosenRecord, id: path && `stored ${path}` }
 		}
 
 		const inner = unwrapParens(
@@ -432,7 +436,7 @@ export class Scope {
 		}
 
 		return base.kind === "state" || base.kind === "call"
-			? { kind: base.kind, isCallerRecord: base.isCallerRecord }
+			? { kind: base.kind, isCallerRecord: base.isCallerRecord, chosenRecord: base.chosenRecord }
 			: UNKNOWN
 	}
 

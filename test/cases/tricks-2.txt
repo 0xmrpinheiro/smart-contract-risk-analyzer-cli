@@ -195,7 +195,7 @@ pragma solidity ^0.8.20;
 interface IReg { function owner() external view returns (address); }
 contract A { receive() external payable {} function take(IReg reg, address payable to) external { require(reg.owner() == msg.sender); to.transfer(address(this).balance); } }
 
-=== Pg5 the same through a helper | ac:take | gap
+=== Pg5 the same through a helper | ac:take@medium
 pragma solidity ^0.8.20;
 interface IReg { function owner() external view returns (address); }
 contract A { receive() external payable {} function _o(IReg reg) internal view returns (address) { return reg.owner(); } function take(IReg reg, address payable to) external { require(_o(reg) == msg.sender); to.transfer(address(this).balance); } }

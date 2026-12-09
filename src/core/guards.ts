@@ -474,13 +474,22 @@ function callerLookup(expression: ASTNode, scope: Scope, depth = 0): string | un
 }
 
 /** The caller equals this expression: does that limit who may call? */
-function readOperand(expression: ASTNode, scope: Scope): Proof {
+function readOperand(expression: ASTNode, scope: Scope, depth = 0): Proof {
 	const node = unwrapParens(expression)
 	const origin = scope.originOf(node)
 
 	if (origin.kind === "param") {
 		const path = pathOf(node)
 		return { guarded: false, callerNames: path ? [path] : [] }
+	}
+
+	// `_ownerOf(reg)` of a helper that returns `reg.owner()`: read what it returns.
+	const returned =
+		node.type === "FunctionCall" && depth < MAX_HELPER_DEPTH ? scope.returnedBy(node) : undefined
+	if (returned) {
+		const inner = readOperand(returned.expression, returned.scope, depth + 1)
+		// Names in the helper mean nothing here.
+		return inner.guarded ? inner : { guarded: false, callerNames: [] }
 	}
 
 	// `registry.owner()` of a registry that the caller chose: the caller owns that registry.

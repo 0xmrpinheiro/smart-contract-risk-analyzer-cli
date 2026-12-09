@@ -431,7 +431,7 @@ contract EtherBank {
     }
 }
 
-=== B32 | ac:withdraw@medium re:withdraw@medium
+=== B32 | re:withdraw@medium
 pragma solidity ^0.4.19;
 contract PrivateBank {
     mapping (address => uint) public credit;

@@ -109,7 +109,7 @@ contract A { mapping(address => uint256) public balanceOf; bool paused; function
 pragma solidity ^0.8.0;
 contract P { mapping(address => bool) public paid; receive() external payable {} function payout(address payable to) external { require(!paid[to]); paid[to] = true; to.transfer(address(this).balance); } }
 
-=== P24 cancel any order stat | ac:cancel | gap
+=== P24 cancel any order stat | ac:cancel@medium
 pragma solidity ^0.8.0;
 contract O { struct Ord { address maker; uint256 amt; } mapping(uint256 => Ord) public orders; mapping(address => uint256) public cancels; uint256 n; function place() external payable { orders[++n] = Ord(msg.sender, msg.value); } function cancel(uint256 id) external { Ord storage o = orders[id]; uint256 a = o.amt; require(a > 0); o.amt = 0; cancels[msg.sender]++; payable(msg.sender).transfer(a); } }
 
@@ -307,7 +307,7 @@ contract A { mapping(address => uint256) public balanceOf; bool paused; function
 pragma solidity ^0.8.0;
 contract P { receive() external payable {} function payout(address payable to) external { to.transfer(address(this).balance); } }
 
-=== K24 ctrl nostat | ac:cancel | gap
+=== K24 ctrl nostat | ac:cancel@medium
 pragma solidity ^0.8.0;
 contract O { struct Ord { address maker; uint256 amt; } mapping(uint256 => Ord) public orders; uint256 n; function place() external payable { orders[++n] = Ord(msg.sender, msg.value); } function cancel(uint256 id) external { Ord storage o = orders[id]; uint256 a = o.amt; require(a > 0); o.amt = 0; payable(msg.sender).transfer(a); } }
 

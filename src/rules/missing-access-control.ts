@@ -208,6 +208,17 @@ function ratePayout(
 	amount: Origin | undefined,
 	effects: Effects,
 ): Omit<Problem, "reason"> | undefined {
+	// `if (msg.sender.call.value(am)()) { acc[msg.sender] -= am; }` pays the caller from their own record.
+	const isOwnFunds =
+		amount?.id !== undefined &&
+		effects.writes.some(
+			({ keys, operator, value }) =>
+				keys.some(isAccount) && operator === "-=" && value?.id === amount.id,
+		)
+	if (isOwnFunds) {
+		return undefined
+	}
+
 	if (amount && (amount.kind === "param" || amount.isWholeBalance)) {
 		// Other code may check the caller.
 		return effects.passesCaller ? HINT : {}
@@ -215,6 +226,18 @@ function ratePayout(
 
 	if (effects.knowsCaller || amount?.isForCaller || amount?.isCallerRecord) {
 		return undefined
+	}
+
+	// `a = orders[id].amt; delete orders[id];`: the funds of a record that the caller picks.
+	const record = amount?.chosenRecord
+	const isSettled = effects.writes.some(
+		(write) =>
+			write.variable === record &&
+			write.isDecrease &&
+			write.keys.some((key) => key.kind === "param"),
+	)
+	if (isSettled) {
+		return effects.passesCaller ? HINT : {}
 	}
 
 	// A fixed reward for whoever calls is common.

@@ -446,16 +446,22 @@ class EffectWalker {
 		const effects = { ...newEffects(), callerPays, knowsCaller, passesCaller }
 		const walker = this.fork(scope, effects)
 
-		for (const part of parts) {
-			if (part) {
-				walker.statement(part as ASTNode)
+		// One statement at a time, to know where the first check is.
+		const items = parts.flatMap((part) =>
+			!isAstNode(part) ? [] : part.type === "Block" ? (part.statements as ASTNode[]) : [part],
+		)
+		let checkedAt = -1
+		items.forEach((item, index) => {
+			walker.statement(item)
+			if (checkedAt < 0 && walker.collected?.guarded) {
+				checkedAt = index
 			}
-		}
+		})
 
 		// A check that runs each time the body runs undoes the whole call when it fails, so it
 		// covers what the body does: `for (..) { _burn(id, msg.sender); token.transfer(to, id); }`.
 		// Not when `break`, `continue` or `return` can leave the body before the check.
-		const guarded = Boolean(walker.collected?.guarded) && !canLeaveEarly(parts)
+		const guarded = checkedAt >= 0 && !canLeaveEarly(items.slice(0, checkedAt + 1))
 		if (!guarded) {
 			append(this.effects, effects)
 		}

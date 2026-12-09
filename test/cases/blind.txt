@@ -174,7 +174,7 @@ pragma solidity ^0.8.0;
 contract Guarded { address public owner = msg.sender; address public delegate; modifier onlyOwner() { require(msg.sender == owner); _; } function setDelegate(address d) external virtual onlyOwner { delegate = d; } }
 contract Child is Guarded { function setDelegate(address d) external override { require(d != address(0)); delegate = d; } }
 
-=== B37 | ac:cancelOrder | gap
+=== B37 | ac:cancelOrder@medium
 pragma solidity ^0.8.0;
 contract Orders { struct O { address maker; uint256 amt; } mapping(uint256 => O) public orders; uint256 public n; function place() external payable { orders[++n] = O(msg.sender, msg.value); } function cancelOrder(uint256 id) external { uint256 a = orders[id].amt; require(a > 0, "gone"); delete orders[id]; payable(msg.sender).transfer(a); } }
 
@@ -220,7 +220,7 @@ contract TreasuryApprove { address public owner = msg.sender; function approveSp
 pragma solidity ^0.8.0;
 contract R1 { mapping(address => uint256) public shares; uint256 public total; function deposit() external payable { shares[msg.sender] += msg.value; total += msg.value; } function withdraw(uint256 a) external { require(shares[msg.sender] >= a); (bool ok,) = msg.sender.call{value: a}(""); require(ok); unchecked { shares[msg.sender] -= a; total -= a; } } }
 
-=== B51 | re:collect | gap
+=== B51 | re:collect@medium
 pragma solidity ^0.4.19;
 contract Piggy { mapping(address => uint) acc; uint public min = 1 ether; function put() public payable { acc[msg.sender] += msg.value; } function collect(uint am) public { if (acc[msg.sender] >= min && am <= acc[msg.sender]) { if (msg.sender.call.value(am)()) { acc[msg.sender] -= am; } } } function () public payable { put(); } }
 

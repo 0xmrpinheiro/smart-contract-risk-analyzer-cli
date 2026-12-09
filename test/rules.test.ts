@@ -369,6 +369,26 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["4:medium"],
 	],
 	[
+		"the funds of a record the caller picks, and a reward from a record that stays",
+		"contract T { struct O { address maker; uint256 amt; } mapping(uint256 => O) orders; mapping(uint256 => uint256) reward; receive() external payable {}\nfunction cancel(uint256 id) external { uint256 a = orders[id].amt; delete orders[id]; payable(msg.sender).transfer(a); }\nfunction poke(uint256 pool) external { payable(msg.sender).transfer(reward[pool]); } }",
+		["2:medium", "3:low"],
+	],
+	[
+		"the caller's own record, reduced after the call",
+		'contract T { mapping(address => uint256) acc;\nfunction collect(uint256 am) external { require(am <= acc[msg.sender]); (bool ok, ) = msg.sender.call{value: am}(""); if (ok) { acc[msg.sender] -= am; } } }',
+		[],
+	],
+	[
+		"a loop that checks the caller before it can leave",
+		"contract T { address owner; address admin;\nfunction a(uint256[] calldata ids, address o) external { for (uint256 i; i < ids.length; i++) { require(msg.sender == admin); owner = o; if (ids[i] == 0) { break; } } }\nfunction b(uint256[] calldata ids, address o) external { for (uint256 i; i < ids.length; i++) { owner = o; if (ids[i] == 0) { break; } require(msg.sender == admin); } } }",
+		["3:medium"],
+	],
+	[
+		"a helper that returns the owner of a registry the caller picks",
+		"interface IReg { function owner() external view returns (address); }\ncontract T { IReg reg; receive() external payable {} function _o(IReg r) internal view returns (address) { return r.owner(); } function _s() internal view returns (address) { return reg.owner(); }\nfunction take(IReg r, address payable to) external { require(_o(r) == msg.sender); to.transfer(address(this).balance); }\nfunction take2(address payable to) external { require(_s() == msg.sender); to.transfer(address(this).balance); } }",
+		["3:medium"],
+	],
+	[
 		"assembly that passes on the caller's payment, or takes from the caller's own record",
 		"contract T { mapping(address => uint256) b;\nfunction fwd(address to) external payable { assembly { if iszero(call(gas(), to, callvalue(), 0, 0, 0, 0)) { revert(0, 0) } } }\nfunction w(uint256 a) external { assembly { mstore(0, caller()) mstore(32, b.slot) let s := keccak256(0, 64) let v := sload(s) if lt(v, a) { revert(0, 0) } sstore(s, sub(v, a)) if iszero(call(gas(), caller(), a, 0, 0, 0, 0)) { revert(0, 0) } } } }",
 		[],
