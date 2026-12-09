@@ -140,11 +140,11 @@ contract VE { struct L { uint amount; uint end; } mapping(address=>L) public loc
 pragma solidity ^0.8.0;
 contract VE { struct L { uint amount; uint end; } mapping(address=>L) public locked; function extend(address a,uint e) external { locked[a].end=e; } }
 
-=== c33 subscription / allowances via struct |  | gap
+=== c33 subscription / allowances via struct |
 pragma solidity ^0.8.0;
 contract S { struct Plan { address owner; uint price; } Plan[] plans; mapping(address=>mapping(uint=>uint)) paidUntil; mapping(address=>uint) earned; function create(uint p) external { plans.push(Plan(msg.sender,p)); } function edit(uint i,uint p) external { require(plans[i].owner==msg.sender); plans[i].price=p; } function pay(uint i,address who) external payable { require(msg.value==plans[i].price); paidUntil[who][i]=block.timestamp+30 days; earned[plans[i].owner]+=msg.value; } }
 
-=== c34 edit without owner check | ac:edit@medium ~ac:create@low
+=== c34 edit without owner check | ac:edit@medium
 pragma solidity ^0.8.0;
 contract S { struct Plan { address owner; uint price; } Plan[] plans; function create(uint p) external { plans.push(Plan(msg.sender,p)); } function edit(uint i,uint p) external { plans[i].price=p; } }
 

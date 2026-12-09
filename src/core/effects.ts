@@ -904,8 +904,15 @@ class EffectWalker {
 			this.apply(readGuard(test, true, this.scope))
 		}
 
-		// A helper whose result is dropped can only be there to revert.
-		if (certain && isDiscarded && GUARD_HELPER_RE.test(name) && GUARD_HELPER_WORD_RE.test(name)) {
+		// A helper whose result is dropped can only be there to revert. When another contract
+		// answers with a bool, as `validator.validateCaller(..)` may, dropping it checks nothing.
+		if (
+			certain &&
+			isDiscarded &&
+			GUARD_HELPER_RE.test(name) &&
+			GUARD_HELPER_WORD_RE.test(name) &&
+			!this.answersWithBool(callee, name)
+		) {
 			this.apply({ guarded: true, callerNames: [] })
 			return
 		}
@@ -927,6 +934,32 @@ class EffectWalker {
 		if (callee.type === "Identifier" && !/^[A-Z]/.test(name)) {
 			this.effects.unresolvedCalls.push({ name, args: origins })
 		}
+	}
+
+	/** `v.validateCaller(..)`, where `v` is a stored `IV` whose `validateCaller` returns a bool. */
+	private answersWithBool(callee: ASTNode, name: string): boolean {
+		if (callee.type !== "MemberAccess") {
+			return false
+		}
+		const receiver = unwrapParens(callee.expression as ASTNode)
+		const type =
+			receiver.type === "Identifier" && !this.scope.locals.has(receiver.name)
+				? this.scope.model?.stateVariables.get(receiver.name)?.typeName
+				: undefined
+		const typeName =
+			type?.type === "UserDefinedTypeName"
+				? type.namePath
+				: receiver.type === "FunctionCall" && receiver.expression.type === "Identifier"
+					? receiver.expression.name
+					: undefined
+		const declared = typeName
+			? this.scope.model?.findContract(typeName)?.functions.find((fn) => fn.name === name)
+			: undefined
+		const returned =
+			declared?.node.type === "FunctionDefinition"
+				? (declared.node.returnParameters?.[0]?.typeName as ASTNode | null | undefined)
+				: undefined
+		return returned?.type === "ElementaryTypeName" && returned.name === "bool"
 	}
 
 	private follow(

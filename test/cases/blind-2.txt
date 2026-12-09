@@ -873,7 +873,7 @@ contract Vault4 {
     receive() external payable {}
 }
 
-=== B61 | ac:grantRole | gap
+=== B61 | ac:grantRole@medium
 pragma solidity ^0.8.20;
 contract Roles {
     mapping(bytes32 => mapping(address => bool)) private _has;

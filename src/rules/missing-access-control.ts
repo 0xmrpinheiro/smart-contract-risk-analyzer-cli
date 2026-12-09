@@ -16,6 +16,8 @@ const SENSITIVE_STATE_RE =
 /** Stored lists of people with special rights or limits. */
 const AUTHORITY_STATE_RE =
 	/(admin|owner|minter|operator|role|authori[sz]ed|whitelist|allowlist|keeper|guardian|governor|manager|signer|validator|trusted|exclu|exempt|frozen|freez|blacklist|blocklist|blocked|approvals?$)/i
+/** Lists that anyone may join for themselves, but where adding someone else grants a right. */
+const MEMBER_STATE_RE = /(member|(^|\s)_*has(\s|$))/i
 const SWITCH_STATE_RE = /(enabled|active|paused|live|finished|frozen|open)$/i
 const CREDIT_STATE_RE = /(bal|share|credit|point|reward)/i
 const LIMIT_STATE_RE = /(cap|limit|max|min|fee|price|rate)s?$/i
@@ -252,7 +254,9 @@ function rateWrite(write: WriteEffect, effects: Effects): Omit<Problem, "reason"
 			return {}
 		}
 		if (operator === "push" && isChosen) {
-			return isList ? {} : effects.knowsCaller || effects.passesCaller ? undefined : HINT
+			// `plans.push(Plan(msg.sender, price))` adds the caller's own entry.
+			const isOwnEntry = effects.knowsCaller || effects.passesCaller || value?.isForCaller
+			return isList ? {} : isOwnEntry ? undefined : HINT
 		}
 		if (["+=", "-="].includes(operator) && isChosen && LIMIT_STATE_RE.test(name)) {
 			return {}
@@ -314,7 +318,8 @@ function isOtherAccountWrite(write: WriteEffect, effects: Effects): boolean {
 		return false
 	}
 
-	const isList = AUTHORITY_STATE_RE.test(`${variable} ${write.member ?? ""}`)
+	const name = `${variable} ${write.member ?? ""}`
+	const isList = AUTHORITY_STATE_RE.test(name) || MEMBER_STATE_RE.test(name)
 	const isTrue = value?.kind === "constant" && !value.isZero
 	const isAdded =
 		value?.kind === "param" ||

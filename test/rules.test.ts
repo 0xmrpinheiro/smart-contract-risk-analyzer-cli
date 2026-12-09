@@ -349,6 +349,16 @@ function permit2(address o, address to, uint256 x, bytes32 w, bytes memory s) ex
 		["2:medium", "3:medium"],
 	],
 	[
+		"rights given to another address, and an answer from another contract that is dropped",
+		"interface IV { function validateCaller(bool ok) external view returns (bool); }\ncontract T { address boss; IV v; uint256 fee; mapping(bytes32 => mapping(address => bool)) _has; struct R { mapping(address => bool) members; } mapping(bytes32 => R) _r; mapping(address => bool) member;\nfunction a(bytes32 r, address who) external { _has[r][who] = true; }\nfunction b(bytes32 r, address who) external { _r[r].members[who] = true; }\nfunction c(uint256 f) external { v.validateCaller(msg.sender == boss); fee = f; }\nfunction join() external { member[msg.sender] = true; } }",
+		["3:medium", "4:medium", "5:medium"],
+	],
+	[
+		"a pushed entry built for the caller",
+		"contract T { struct Plan { address owner; uint256 price; } Plan[] plans; uint256[] prices;\nfunction create(uint256 p) external { plans.push(Plan(msg.sender, p)); }\nfunction add(uint256 p) external { prices.push(p); } }",
+		["3:low"],
+	],
+	[
 		"assembly that passes on the caller's payment, or takes from the caller's own record",
 		"contract T { mapping(address => uint256) b;\nfunction fwd(address to) external payable { assembly { if iszero(call(gas(), to, callvalue(), 0, 0, 0, 0)) { revert(0, 0) } } }\nfunction w(uint256 a) external { assembly { mstore(0, caller()) mstore(32, b.slot) let s := keccak256(0, 64) let v := sload(s) if lt(v, a) { revert(0, 0) } sstore(s, sub(v, a)) if iszero(call(gas(), caller(), a, 0, 0, 0, 0)) { revert(0, 0) } } } }",
 		[],

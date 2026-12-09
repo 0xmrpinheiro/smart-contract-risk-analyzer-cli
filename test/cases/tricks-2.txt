@@ -342,11 +342,11 @@ contract A { function f(address t) public { assembly { let r := callcode(gas, t,
 pragma solidity ^0.8.20;
 contract A { mapping(bytes32 => mapping(address => bool)) private _roles; function grantRole(bytes32 r, address a) external { _roles[r][a] = true; } }
 
-=== Pq2 same, name _has | ac:grantRole | gap
+=== Pq2 same, name _has | ac:grantRole@medium
 pragma solidity ^0.8.20;
 contract A { mapping(bytes32 => mapping(address => bool)) private _has; function grantRole(bytes32 r, address a) external { _has[r][a] = true; } }
 
-=== Pq3 same, member of struct | ac:grantRole | gap
+=== Pq3 same, member of struct | ac:grantRole@medium
 pragma solidity ^0.8.20;
 contract A { struct R { mapping(address => bool) members; } mapping(bytes32 => R) private _r; function grantRole(bytes32 r, address a) external { _r[r].members[a] = true; } }
 
@@ -446,7 +446,7 @@ pragma solidity ^0.8.20;
 contract N { mapping(uint256 => address) public ownerOf; uint256 n; uint256 public fee; function mint() external { ownerOf[++n] = msg.sender; }
 function setFee(uint256 id, uint256 f) external { require(ownerOf[id] == msg.sender); fee = f; } }
 
-=== Qd1 external validator's answer is thrown away | ac:sweep | gap
+=== Qd1 external validator's answer is thrown away | ac:sweep@medium
 pragma solidity ^0.8.20;
 interface IV { function validateCaller(bool ok) external view returns (bool); } interface IERC20 { function transfer(address, uint256) external returns (bool); }
 contract A { IV v; address boss; function sweep(IERC20 t, address to, uint256 a) external { v.validateCaller(msg.sender == boss); require(t.transfer(to, a)); } }
