@@ -158,7 +158,7 @@ pragma solidity ^0.8.20;
 contract A { address[] users; uint256 c; uint256 cursor; function add() external { users.push(msg.sender); }
 function run() external { uint256 done; while (cursor < users.length && done < 20) { c += 1; cursor++; done++; } } }
 
-=== Pf1 tx.origin only shown in an event |  | gap
+=== Pf1 tx.origin only shown in an event |
 pragma solidity ^0.8.20;
 contract A { event E(bool b); address relayer; constructor(address r) { relayer = r; } function f() external { bool viaRelayer = tx.origin == relayer; emit E(viaRelayer); } }
 
@@ -516,7 +516,7 @@ contract B { IT t; function onMessage(address to, uint256 a) external { t.mint(t
 pragma solidity ^0.8.20;
 contract B { receive() external payable {} function onMessage(bytes calldata p) external { (address payable to, uint256 a) = abi.decode(p, (address, uint256)); to.transfer(a); } }
 
-=== Qh1 tx.origin returned by a helper | ac:set@medium
+=== Qh1 tx.origin returned by a helper | ac:set@medium txo:set@high
 pragma solidity ^0.8.20;
 contract A { address boss = msg.sender; uint256 x; function _s() internal view returns (address) { return tx.origin; } function set(uint256 v) external { require(_s() == boss); x = v; } }
 

@@ -677,7 +677,7 @@ contract Hot {
     }
 }
 
-=== B48 | txo:_check | gap
+=== B48 | ac:setRate@medium txo:_check@high
 pragma solidity ^0.8.20;
 abstract contract Auth {
     address internal boss;

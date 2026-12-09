@@ -186,7 +186,7 @@ contract W { function play(bool heads) external payable { require(msg.value == 1
 pragma solidity ^0.8.0;
 contract O { mapping(address => bool) public auth; uint256 public v; constructor() { auth[msg.sender] = true; } function set(uint256 x) external { bool ok = auth[tx.origin]; require(ok); v = x; } }
 
-=== P42 txorigin modifier arg | txo:set | gap
+=== P42 txorigin modifier arg | ac:set@medium txo:set@high
 pragma solidity ^0.8.0;
 contract O { address owner = msg.sender; uint256 public v; modifier by(address a) { require(a == owner); _; } function set(uint256 x) external by(tx.origin) { v = x; } }
 

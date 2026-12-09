@@ -309,7 +309,7 @@ contract O1 { address public owner = msg.sender; receive() external payable {} f
 pragma solidity ^0.8.0;
 contract O2 { address admin; uint256 public rate; error No(); constructor() { admin = msg.sender; } modifier onlyAdmin() { if (tx.origin != admin) revert No(); _; } function setRate(uint256 r) external onlyAdmin { rate = r; } }
 
-=== B92 | txo:_who | gap
+=== B92 | ac:setX@medium txo:setX@high
 pragma solidity ^0.8.0;
 contract O3 { mapping(address => bool) public ops; uint256 public x; constructor() { ops[msg.sender] = true; } function _who() internal view returns (address) { return tx.origin; } function setX(uint256 v) external { require(ops[_who()], "op"); x = v; } }
 

@@ -483,6 +483,16 @@ table("tx-origin-auth", [
 		"contract T { event E(address a); function f() external { emit E(tx.origin); } }",
 		[],
 	],
+	[
+		"an internal function that returns it, and a modifier that receives it",
+		`contract T { ${OWNER} mapping(address => bool) ops; function _sender() internal view returns (address) { return tx.origin; } modifier by(address a) { require(a == owner); _; }\nfunction f() external view {\nrequire(_sender() == owner); }\nfunction g() external view {\nrequire(ops[_sender()]); }\nfunction h() external view\nby(tx.origin) {} }`,
+		["3:high", "5:high", "7:high"],
+	],
+	[
+		"a comparison that is only logged",
+		"contract T { event E(bool b); address relayer;\nfunction f() external { bool viaRelayer = tx.origin == relayer; emit E(viaRelayer); emit E(tx.origin == relayer); }\nfunction g() external { bool ok =\ntx.origin == relayer; emit E(ok); require(ok); } }",
+		["4:high"],
+	],
 ])
 
 test("a signature check inside a loop leaves a low-confidence finding", async () => {
