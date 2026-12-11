@@ -183,3 +183,43 @@ abstract contract OR { uint constant SEED=0x8b78c6d8; function _checkRoles(uint 
 pragma solidity ^0.8.4;
 contract O { uint cap; mapping(address=>uint) seen; function _touch(uint v) internal { assembly { mstore(0,caller()) mstore(32,seen.slot) sstore(keccak256(0,64),1) if gt(v,100) { revert(0,0) } } } function setCap(uint c) external { _touch(c); cap=c; } }
 
+=== d46 transfer with the contract's own safeSub and safeAdd |
+pragma solidity ^0.5.0;
+contract T { mapping(address=>uint) _balances; function safeSub(uint a,uint b) private pure returns(uint){ require(a>=b); return a-b; } function safeAdd(uint a,uint b) private pure returns(uint){ require(a<=uint(-1)-b); return a+b; } function transfer(address r,uint a) external returns(bool){ _balances[msg.sender]=safeSub(_balances[msg.sender],a); _balances[r]=safeAdd(_balances[r],a); return true; } }
+
+=== d47 transferFrom spends the allowance with the contract's own safeSub |
+pragma solidity ^0.5.0;
+contract T { mapping(address=>uint) _balances; mapping(address=>mapping(address=>uint)) _allowances; function safeSub(uint a,uint b) private pure returns(uint){ require(a>=b); return a-b; } function transferFrom(address s,address r,uint a) external returns(bool){ _balances[s]=safeSub(_balances[s],a); _balances[r]+=a; _allowances[s][msg.sender]=safeSub(_allowances[s][msg.sender],a); return true; } }
+
+=== d48 transferFrom with the contract's own safeSub but no allowance | ac:transferFrom@medium
+pragma solidity ^0.5.0;
+contract T { mapping(address=>uint) _balances; function safeSub(uint a,uint b) private pure returns(uint){ require(a>=b); return a-b; } function transferFrom(address s,address r,uint a) external returns(bool){ _balances[s]=safeSub(_balances[s],a); _balances[r]+=a; return true; } }
+
+=== d49 free mint with the contract's own safeAdd | ac:mint@medium
+pragma solidity ^0.5.0;
+contract T { mapping(address=>uint) _balances; uint _total; function safeAdd(uint a,uint b) private pure returns(uint){ require(a<=uint(-1)-b); return a+b; } function mint(address to,uint a) external { _total=safeAdd(_total,a); _balances[to]=safeAdd(_balances[to],a); } }
+
+=== d50 run once, checked in a modifier and set in the body |
+pragma solidity ^0.8.0;
+contract T { address owner; bool inited; modifier notInited(){ require(!inited); _; } function initialize(address o) external notInited { owner=o; inited=true; } }
+
+=== d51 run once, set inside if (!inited) |
+pragma solidity ^0.8.0;
+contract T { address owner; bool inited; function initialize(address o) external { require(!inited); owner=o; if(!inited) inited=true; } }
+
+=== d52 owner, or anyone before setup, in a modifier |
+pragma solidity ^0.5.0;
+contract T { address _owner; bool isInitialized; string _name; string _symbol; modifier onlyOwnerOrBeforeInit { require(msg.sender==_owner||isInitialized==false); _; } function setTokenInfo(string memory n,string memory s) public onlyOwnerOrBeforeInit { _name=n; _symbol=s; if(isInitialized==false) isInitialized=true; } }
+
+=== d53 if (!inited) without a check before it | ac:initialize@medium
+pragma solidity ^0.8.0;
+contract T { address owner; bool inited; function initialize(address o) external { owner=o; if(!inited) inited=true; } }
+
+=== d54 checked in a modifier but the flag is never set | ac:setOwner@medium
+pragma solidity ^0.8.0;
+contract T { address owner; bool inited; modifier notInited(){ require(!inited); _; } function setOwner(address o) external notInited { owner=o; } }
+
+=== d55 pause switch that a modifier checks and unpause clears | ac:pause@medium ac:unpause@medium
+pragma solidity ^0.8.0;
+contract T { bool paused; modifier whenNotPaused(){ require(!paused); _; } function pause() external whenNotPaused { paused=true; } function unpause() external { paused=false; } }
+

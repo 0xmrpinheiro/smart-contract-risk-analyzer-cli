@@ -83,6 +83,8 @@ export interface Effects {
 	unresolvedCalls: Array<{ name: string; args: Origin[] }>
 	/** Ids of values that a stored list or a signature allows. */
 	approved: string[]
+	/** Stored variables that the checks of code that always runs keep empty, as `require(!initialized)` does. */
+	empty: string[]
 	/** What happens on paths that return before a later check. */
 	earlyExits: Effects[]
 }
@@ -151,6 +153,7 @@ function newEffects(): Effects {
 		passesCaller: false,
 		unresolvedCalls: [],
 		approved: [],
+		empty: [],
 		earlyExits: [],
 	}
 }
@@ -247,6 +250,8 @@ export function collectEffects(
 		walker.statement(fn.node.body)
 	}
 
+	walker.finish()
+	effects.empty = walker.emptyNames()
 	dropApproved(effects, effects.approved)
 	return effects
 }
@@ -309,6 +314,10 @@ class EffectWalker {
 	private collected: Proof | undefined
 	/** Stored variables that are known to be empty. */
 	private readonly empty = new Set<string>()
+	/** Those of them that only a modifier or a called function checked. */
+	private readonly emptyElsewhere = new Set<string>()
+	/** A flag that one of those keeps empty and this code sets, as an initializer does. */
+	private setsFlag: string | undefined
 	/** Paths such as `v.length` that a check keeps at one or more, as `v.length >= threshold` does. */
 	private readonly positive = new Set<string>()
 	/** What the checks so far prove together. */
@@ -361,8 +370,33 @@ class EffectWalker {
 		}
 	}
 
+	emptyNames(): string[] {
+		return [...this.empty]
+	}
+
+	/**
+	 * `modifier notInitialized() { require(!initialized); _; }` with `owner = o; initialized = true;`
+	 * runs once. Setting the flag and nothing else, as `pause() whenNotPaused { paused = true; }`
+	 * does, turns a switch that anyone may turn.
+	 */
+	finish(): void {
+		const flag = this.setsFlag
+		if (flag && this.effects.writes.some(({ variable }) => variable !== flag)) {
+			this.apply({ guarded: true, callerNames: [] })
+		}
+	}
+
 	/** A guarded inner function protects its own effects and, when it always runs, the rest. */
 	private merge(inner: Effects, certain: boolean): void {
+		// `modifier notInitialized() { require(!initialized); _; }` keeps `initialized` empty here too.
+		if (certain && inner.empty.length > 0) {
+			for (const name of inner.empty) {
+				if (!this.empty.has(name)) {
+					this.emptyElsewhere.add(name)
+				}
+			}
+			this.apply({ ...NO_PROOF, empty: inner.empty })
+		}
 		const listed: Listed | undefined = inner.earlyExits.length > 0 ? new Map() : undefined
 		if (!inner.guarded) {
 			append(this.effects, inner, listed)
@@ -681,7 +715,8 @@ class EffectWalker {
 		}
 
 		// `if (auth != address(0)) check(auth)` always runs when auth is the caller.
-		if (comparesCallerToZero(condition, this.scope)) {
+		// `require(!initialized); .. if (!initialized) initialized = true;` always sets it.
+		if (comparesCallerToZero(condition, this.scope) || this.holds(condition)) {
 			this.statement(trueBody)
 			return
 		}
@@ -725,6 +760,22 @@ class EffectWalker {
 		} else {
 			this.apply(after)
 		}
+	}
+
+	/** True when the test only asks whether variables are empty that a check already keeps empty. */
+	private holds(condition: ASTNode): boolean {
+		const node = unwrapParens(condition)
+		if (node.type === "BinaryOperation" && ["&&", "||"].includes(node.operator)) {
+			const left = this.holds(node.left as ASTNode)
+			const right = this.holds(node.right as ASTNode)
+			return node.operator === "&&" ? left && right : left || right
+		}
+
+		const isTest =
+			(node.type === "UnaryOperation" && node.operator === "!") ||
+			(node.type === "BinaryOperation" && node.operator === "==")
+		const { empty = [] } = isTest ? readGuard(node, true, this.scope) : NO_PROOF
+		return empty.length > 0 && empty.every((name) => this.empty.has(name))
 	}
 
 	/**
@@ -1034,7 +1085,11 @@ class EffectWalker {
 				this.empty.has(flag) &&
 				!this.isCleared(slot.variable)
 			) {
-				this.apply({ guarded: true, callerNames: [] })
+				if (!this.emptyElsewhere.has(flag)) {
+					this.apply({ guarded: true, callerNames: [] })
+				} else if (!this.collected) {
+					this.setsFlag = slot.variable
+				}
 			}
 
 			if (slot.keys.some(isAccount)) {

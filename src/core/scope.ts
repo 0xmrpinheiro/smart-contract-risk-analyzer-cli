@@ -588,9 +588,16 @@ export class Scope {
 		const origin = returned?.scope.originOf(returned.expression)
 		const isKnown =
 			origin && (isAccount(origin) || ["state", "constant", "param"].includes(origin.kind))
+		// `safeSub(balance, amount)` of the contract's own code subtracts, as `balance.sub(amount)` does.
 		return isKnown
 			? { ...origin, madeOf: origin.madeOf ?? madeOf }
-			: { kind: "call", isForCaller, includesParam: origin?.includesParam, madeOf }
+			: {
+					kind: "call",
+					isForCaller,
+					includesParam: origin?.includesParam,
+					isDifference: origin?.isDifference,
+					madeOf,
+				}
 	}
 
 	/**
