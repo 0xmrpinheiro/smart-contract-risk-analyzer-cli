@@ -6,6 +6,17 @@ is a git tag with a GitHub release. From 0.1.1, each version is also on npm as
 
 ## Unreleased
 
+### Fixed
+
+- `missing-access-control` no longer reports a token's `transfer` and `transferFrom` that use
+  the contract's own math helpers, as in `_balances[from] = safeSub(_balances[from], amount)`:
+  a helper that subtracts now counts as a subtraction, as `x.sub(y)` of a library did. A
+  function that runs once also counts as checked when a modifier checks the flag, as in
+  `modifier onlyOwnerOrBeforeInit { require(msg.sender == owner || !initialized); _; }`, or
+  when it sets the flag inside `if (!initialized)`. A function that only sets that flag, as
+  `pause() whenNotPaused { paused = true; }` does, is still reported. Found on the KlaytnToken
+  bridge contract, which had 7 wrong findings.
+
 ## 0.2.0 - 2026-12-10
 
 Fewer missed problems and fewer wrong findings. Most of the known gap cases now pass, and
